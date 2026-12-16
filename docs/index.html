@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700;12..96,800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/style.css?v=6">
+  <link rel="stylesheet" href="assets/style.css?v=8">
 </head>
 <body>
 <header class="topbar">
@@ -89,6 +89,7 @@
         <div class="big-year" id="big-year"></div>
         <canvas id="map-canvas" aria-label="Map of papers"></canvas>
         <div class="tooltip" id="tooltip"></div>
+        <div class="zoom-hint" id="zoom-hint" aria-hidden="true"></div>
 
         <div class="map-corner">
           <div class="legend-year" id="legend-year"><span id="ly-a"></span><span class="bar" id="ly-bar"></span><span id="ly-b"></span></div>
@@ -111,7 +112,7 @@
 
       <aside class="panel" id="panel" aria-live="polite"></aside>
     </div>
-    <p class="hint"><kbd>scroll</kbd> zoom · <kbd>drag</kbd> pan · <kbd>click</kbd> a paper · <kbd>/</kbd> search · <kbd>esc</kbd> clear · play ▶ to watch the library fill in year by year</p>
+    <p class="hint">pinch or <kbd data-mod>⌘</kbd> + <kbd>scroll</kbd> zoom · <kbd>drag</kbd> pan · <kbd>click</kbd> a paper · <kbd>/</kbd> search · <kbd>esc</kbd> clear · play ▶ to watch the library fill in year by year</p>
   </section>
 
   <section id="groves" class="block wrap">
@@ -180,6 +181,6 @@ python -m http.server -d docs 8000 <span class="c"># open http://localhost:8000<
 </footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
-<script src="assets/app.js?v=6"></script>
+<script src="assets/app.js?v=8"></script>
 </body>
 </html>

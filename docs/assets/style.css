@@ -90,7 +90,8 @@ code { font-family: var(--mono); font-size: .9em; }
 
 /* ---------- explorer ---------- */
 .explorer { padding-bottom: 10px; }
-.explorer-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 22px; align-items: start; }
+.explorer.wrap { max-width: 2560px; }   /* the map breaks out of the text column and takes the whole window */
+.explorer-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; align-items: start; }
 .stage {
   position: relative;
   color: var(--ink);
@@ -147,7 +148,7 @@ code { font-family: var(--mono); font-size: .9em; }
 .search-results .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 
 #map-canvas {
-  display: block; width: 100%; height: min(80vh, 800px); min-height: 520px; cursor: grab; touch-action: none;
+  display: block; width: 100%; height: clamp(540px, calc(100vh - 160px), 1500px); cursor: grab; touch-action: none;
   /* feather every edge so the map dissolves into the page instead of stopping at a frame */
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent), linear-gradient(180deg, transparent, #000 24px, #000 calc(100% - 24px), transparent);
   -webkit-mask-composite: source-in;
@@ -164,6 +165,14 @@ code { font-family: var(--mono); font-size: .9em; }
   opacity: 0; transform: translateY(4px); transition: opacity .15s, transform .15s;
 }
 .tooltip.show { opacity: 1; transform: none; }
+.zoom-hint {
+  position: absolute; left: 50%; top: 45%; z-index: 7; pointer-events: none;
+  transform: translate(-50%, -50%) scale(.96); opacity: 0; transition: opacity .25s, transform .25s;
+  background: rgba(21, 26, 45, .86); color: #fff; font-size: 14px; font-weight: 500;
+  padding: 9px 16px; border-radius: 999px; white-space: nowrap;
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.zoom-hint.show { opacity: 1; transform: translate(-50%, -50%); }
 .tooltip .tt-grove { font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; }
 .tooltip .tt-title { font-size: 15px; line-height: 1.3; font-weight: 600; margin: 3px 0 4px; }
 .tooltip .tt-meta { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
@@ -405,7 +414,11 @@ footer.foot .fbrand { color: var(--ink); font-family: var(--display); font-weigh
   .stat:nth-child(even) { border-left: 1px solid var(--rule); }
   .stat:nth-child(n+3) { border-top: 1px solid var(--rule); }
   .title .divider { display: none; }
-  #map-canvas { height: 68vh; min-height: 460px; }
+  #map-canvas {
+    height: 68vh; min-height: 460px;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 12px), transparent), linear-gradient(180deg, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 12px), transparent), linear-gradient(180deg, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+  }
   .stage-toolbar { top: 8px; left: 8px; right: 8px; gap: 5px; }
   .seg { padding: 2px; }
   .seg button { font-size: 11.5px; padding: 4px 6px; }

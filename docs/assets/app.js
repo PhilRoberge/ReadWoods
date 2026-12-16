@@ -49,12 +49,50 @@
   let dirty = true, lastDraw = 0, mapVisible = true;
   const tip = $('#tooltip');
   const panel = $('#panel');
-  let W = 0, H = 0, SCALE = 1, CX = 0, CY = 0, EXT = null, T0 = 0;
+  let W = 0, H = 0, SCALE = 1, CX = 0, CY = 0, T0 = 0;
+  let TOP = 60;        // canvas space hidden under the floating toolbar
+  let SZ = 1;          // stops and labels grow a little on big screens
+  const BOX = {};      // bounding box of each layout
   let zt = d3.zoomIdentity;
   const zoom = d3.zoom()
     .scaleExtent([0.5, 18])
     .clickDistance(5)
     .on('zoom', e => { zt = e.transform; hideTip(); kick(); });
+
+  // A plain scroll over the map scrolls the page (the map is nearly a screen tall, so it would
+  // otherwise swallow the page). Pinch, Cmd/Ctrl + scroll, or scrolling after clicking into the map zooms.
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  let engaged = false, hintTimer = null;
+  zoom.filter(e => {
+    if (e.type === 'wheel') {
+      if (e.ctrlKey || e.metaKey || engaged) return true;
+      zoomHint();
+      return false;
+    }
+    return !e.ctrlKey && !e.button;
+  });
+  function zoomHint() {
+    const el = $('#zoom-hint');
+    el.classList.add('show');
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => el.classList.remove('show'), 1300);
+  }
+  function wireWheel() {
+    $('#zoom-hint').textContent = MAC ? 'Pinch, or hold \u2318 and scroll, to zoom the map' : 'Pinch, or hold Ctrl and scroll, to zoom the map';
+    $$('[data-mod]').forEach(el => el.textContent = MAC ? '\u2318' : 'Ctrl');
+    canvas.addEventListener('pointerdown', () => { engaged = true; $('#zoom-hint').classList.remove('show'); });
+    canvas.addEventListener('pointerleave', () => { engaged = false; });
+    // Safari reports trackpad pinches as gesture events rather than ctrl + wheel
+    let gs = 1;
+    canvas.addEventListener('gesturestart', e => { e.preventDefault(); gs = 1; });
+    canvas.addEventListener('gesturechange', e => {
+      e.preventDefault();
+      const r = canvas.getBoundingClientRect();
+      zoom.scaleBy(d3.select(canvas), e.scale / gs, [e.clientX - r.left, e.clientY - r.top]);
+      gs = e.scale;
+    });
+    canvas.addEventListener('gestureend', e => e.preventDefault());
+  }
 
   // ------------------------------------------------------------------ boot
   fetch('data/library.json').then(r => r.json()).then(init).catch(err => {
@@ -97,6 +135,7 @@
     resize();
     new ResizeObserver(() => { resize(); kick(); }).observe(stage);
     d3.select(canvas).call(zoom).on('dblclick.zoom', null);
+    wireWheel();
     canvas.addEventListener('pointermove', onMove);
     canvas.addEventListener('pointerleave', () => { setHover(null); });
     canvas.addEventListener('click', onClick);
@@ -168,15 +207,28 @@
     const rect = canvas.getBoundingClientRect();
     W = rect.width; H = rect.height;
     canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
-    const top = W < 640 ? 162 : W < 1000 ? 100 : 92;   // toolbar space
-    if (!EXT) {
-      EXT = [0, 0];
-      for (const p of P) for (const k of ['xy', 'xs', 'xc']) {
-        EXT[0] = Math.max(EXT[0], Math.abs(p[k][0])); EXT[1] = Math.max(EXT[1], Math.abs(p[k][1]));
-      }
+    if (S.mode !== 'graph') {   // the graph hides most of the toolbar, so measure it on the map only
+      const tb = $('.stage-toolbar');
+      TOP = Math.max(48, tb.offsetTop + tb.offsetHeight + 8);
     }
-    SCALE = Math.min((W / 2 - 40) / EXT[0], ((H - top) / 2 - 22) / EXT[1]);
-    CX = W / 2; CY = top + (H - top) / 2 - 6;
+    S.fitTo = fitFor(S.layout);
+    if (!S.morph || !S.fitFrom) setFit(S.fitTo);
+  }
+
+  // scale and centre that make one layout fill the canvas below the toolbar
+  function fitFor(layout) {
+    if (!BOX[layout]) {
+      const xs = P.map(p => p[layout][0]), ys = P.map(p => p[layout][1]);
+      BOX[layout] = [d3.min(xs), d3.max(xs), d3.min(ys), d3.max(ys)];
+    }
+    const [x0, x1, y0, y1] = BOX[layout];
+    const side = W < 640 ? 26 : 40, bottom = 18;
+    const s = Math.min((W - 2 * side) / (x1 - x0), (H - TOP - bottom) / (y1 - y0));
+    return { s, cx: W / 2 - s * (x0 + x1) / 2, cy: TOP + (H - TOP - bottom) / 2 - s * (y0 + y1) / 2 };
+  }
+  function setFit(f) {
+    SCALE = f.s; CX = f.cx; CY = f.cy;
+    SZ = clamp(Math.sqrt(SCALE / 300), 1, 1.35);
   }
   const toSX = wx => zt.k * (CX + wx * SCALE) + zt.x;
   const toSY = wy => zt.k * (CY + wy * SCALE) + zt.y;
@@ -228,6 +280,8 @@
       const xy = n.p[layout]; n.tx = xy[0]; n.ty = xy[1];
       n.delay = REDUCE ? 0 : (n.x + 1) * 180 + Math.random() * 80;
     });
+    S.fitFrom = { s: SCALE, cx: CX, cy: CY };
+    S.fitTo = fitFor(layout);
     S.morph = { t0, dur: REDUCE ? 1 : 1300 };
     kick();
   }
@@ -244,7 +298,11 @@
       }
       S.contourA = Math.max(0, S.contourA - 0.08);
       S.centers = null;
-      if (done) { S.morph = null; computeContours(); }
+      if (S.fitFrom && S.fitTo) {
+        const f = ease(clamp((now - S.morph.t0) / (S.morph.dur + 300), 0, 1));
+        setFit({ s: lerp(S.fitFrom.s, S.fitTo.s, f), cx: lerp(S.fitFrom.cx, S.fitTo.cx, f), cy: lerp(S.fitFrom.cy, S.fitTo.cy, f) });
+      }
+      if (done) { S.morph = null; if (S.fitTo) setFit(S.fitTo); S.fitFrom = null; computeContours(); }
       busy = true;
     } else if (S.contours && S.contourA < 1) {
       S.contourA = Math.min(1, S.contourA + 0.04); busy = true;
@@ -429,7 +487,7 @@
   function drawTraffic(now) {
     const secs = now / 1000;
     const dim = (S.hover ?? S.selected) != null || S.legendHover != null || S.focus ? 0.3 : 1;
-    const rad = 1.15 * Math.pow(zt.k, 0.3);
+    const rad = 1.15 * Math.pow(zt.k, 0.3) * SZ;
     const byCol = new Map();
     for (const n of NODES) {
       if (n.a < 0.3) continue;
@@ -648,7 +706,7 @@
   }
 
   function radiusOf(n, kz) {
-    const base = lerp(n.r * kz, n.gr, n.inGraph ? S.gt : 0);
+    const base = lerp(n.r * kz * SZ, n.gr, n.inGraph ? S.gt : 0);
     return Math.max(0.5, base * n.rs);
   }
 
@@ -743,15 +801,27 @@
     // region labels when zoomed out
     const regionA = clamp((0.92 - k) / 0.2, 0, 1);
     if (regionA > 0.01) {
-      ctx.font = '500 12.5px "IBM Plex Mono", monospace';
-      R.forEach((r, i) => {
-        const x = toSX(rc[i][0]), y = toSY(rc[i][1]);
-        const txt = r.name.toUpperCase().split('').join(' ');
+      const fs = 12.5 * SZ;
+      ctx.font = `500 ${fs}px "IBM Plex Mono", monospace`;
+      const LS = 'letterSpacing' in ctx;   // real tracking where the canvas supports it (spaces in a mono font are too wide)
+      if (LS) ctx.letterSpacing = `${(fs * 0.16).toFixed(1)}px`;
+      R.map((r, i) => i).sort((a, b) => (R[b].n || 0) - (R[a].n || 0)).forEach(i => {
+        const r = R[i];
+        const x = toSX(rc[i][0]);
+        let y = toSY(rc[i][1]);
+        const txt = r.name.toUpperCase();
+        const w = ctx.measureText(txt).width, h = fs * 1.5;
+        let b = { x: x - w / 2, y: y - h / 2, w, h };
+        if (hits(b)) {
+          const dy = [h, -h, 2 * h, -2 * h].find(d => !hits({ ...b, y: b.y + d }));
+          if (dy == null) return;
+          b = { ...b, y: b.y + dy }; y += dy;
+        }
+        placed.push(b);
         ctx.globalAlpha = regionA * la;
         halo(txt, x, y, hexA(r.ink, 0.92), 'center', 5);
-        const w = ctx.measureText(txt).width;
-        placed.push({ x: x - w / 2, y: y - 9, w, h: 18 });
       });
+      if (LS) ctx.letterSpacing = '0px';
     }
 
     // grove labels
@@ -762,7 +832,7 @@
         const fb = S.legendHover === b || S.focus?.id === b ? 1 : 0;
         return fb - fa || G[b].n - G[a].n;
       });
-      const size = clamp(12.5 + (k - 1) * 1.6, 12.5, 17);
+      const size = clamp((12.5 + (k - 1) * 1.6) * SZ, 12.5, 20);
       for (const g of order) {
         const on = S.legendHover === g || (S.focus?.type === 'grove' && S.focus.id === g);
         const dim = (S.legendHover != null || S.focus) && !on && !(S.focus?.type === 'region' && G[g].region === S.focus.id);
@@ -771,6 +841,7 @@
         const w = Math.max(...lines.map(l => ctx.measureText(l).width));
         const lh = size * 1.12;
         let x = toSX(gc[g][0]), y = toSY(gc[g][1]);
+        if (x > 0 && x < W) x = clamp(x, w / 2 + 10, W - w / 2 - 10);   // keep names near the edge readable
         const hgt = lines.length * lh;
         let b = { x: x - w / 2, y: y - hgt / 2, w, h: hgt };
         if (!on && hits(b)) {
@@ -899,7 +970,7 @@
   function flyTo(id, k = null) {
     const n = NODES[id];
     const kk = k ?? Math.max(zt.k, 2.2);
-    const t = d3.zoomIdentity.translate(W / 2 - kk * (CX + n.x * SCALE), (H / 2 + 20) - kk * (CY + n.y * SCALE)).scale(kk);
+    const t = d3.zoomIdentity.translate(W / 2 - kk * (CX + n.x * SCALE), (TOP + H) / 2 - kk * (CY + n.y * SCALE)).scale(kk);
     d3.select(canvas).transition().duration(REDUCE ? 0 : 1000).ease(d3.easeCubicInOut).call(zoom.transform, t);
   }
 
@@ -907,7 +978,7 @@
     const xs = ids.map(i => NODES[i].x), ys = ids.map(i => NODES[i].y);
     const x0 = CX + d3.min(xs) * SCALE, x1 = CX + d3.max(xs) * SCALE;
     const y0 = CY + d3.min(ys) * SCALE, y1 = CY + d3.max(ys) * SCALE;
-    const top = 60;
+    const top = TOP;
     const k = clamp(Math.min((W - pad * 2) / (x1 - x0 || 1), (H - top - pad * 2) / (y1 - y0 || 1)), 0.6, 4.5);
     const t = d3.zoomIdentity.translate(W / 2 - k * (x0 + x1) / 2, top + (H - top) / 2 - k * (y0 + y1) / 2).scale(k);
     d3.select(canvas).transition().duration(REDUCE ? 0 : 1000).ease(d3.easeCubicInOut).call(zoom.transform, t);
@@ -1025,7 +1096,7 @@
     const ns = S.graph.nodes;
     const x0 = d3.min(ns, n => n.x - n.r) - 50, x1 = d3.max(ns, n => n.x + n.r) + 50;
     const y0 = d3.min(ns, n => n.y - n.r) - 30, y1 = d3.max(ns, n => n.y + n.r) + 56;
-    const top = 100;
+    const top = Math.max(TOP, 100);
     const k = clamp(Math.min(W / (x1 - x0), (H - top) / (y1 - y0)), 0.5, 1.6);
     const cx = CX + (x0 + x1) / 2, cy = CY + (y0 + y1) / 2;
     const t = d3.zoomIdentity.translate(W / 2 - k * cx, top + (H - top) / 2 - k * cy).scale(k);
