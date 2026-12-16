@@ -1,0 +1,327 @@
+{
+ "_comment": "Human names for clusters. Each name goes to the cluster holding most of its anchor papers (Zotero item keys), and only if that cluster holds at least ~35% of them, so names survive re-runs but never stick to the wrong cluster. 'hue' (0-360, HCL) sets a region's colour family. Regenerate anchors after renaming with: python pipeline/run.py --rename",
+ "regions": [
+  {
+   "name": "Disturbance & Mortality",
+   "hue": 8,
+   "anchors": [
+    "4VKBB94X",
+    "L4L9XKRE",
+    "Y7GS8RZY",
+    "EZEJJRV5",
+    "7UDX6N8U",
+    "4H733CSH",
+    "9DZEY5YF",
+    "QDIX9AAY",
+    "Y8I4LFIP",
+    "LQM44PSH"
+   ]
+  },
+  {
+   "name": "Fire-Adapted Traits",
+   "hue": 312,
+   "anchors": [
+    "RMTGTLKW",
+    "BITFIBGQ",
+    "8448AA8B",
+    "4BQMPVGW",
+    "B4QBDXVB",
+    "GVFFLUSM",
+    "XWPTVA8D",
+    "IDMLCS4E",
+    "R5KJ6FJP",
+    "JT2HSAXF"
+   ]
+  },
+  {
+   "name": "Forest Ecology & Giants",
+   "hue": 150,
+   "anchors": [
+    "78EL87UN",
+    "ZC79XX2W",
+    "Z7G9MVAE",
+    "U6IIK3EH",
+    "STBYBMIM",
+    "T6D32SAM",
+    "WJ92BVRF",
+    "GYQAUUMB",
+    "X8JJB6UG",
+    "NR6QKAQB"
+   ]
+  },
+  {
+   "name": "Sensing & Methods",
+   "hue": 238,
+   "anchors": [
+    "JPP8L3Y5",
+    "3ZPLCIQ6",
+    "UE8KIECR",
+    "LLGW7ZWS",
+    "ZMFMFFM4",
+    "GA3C9G8C",
+    "8QHXXZSI",
+    "TPPDXNSS",
+    "2TB43E8Z",
+    "BQQQW55E"
+   ]
+  },
+  {
+   "name": "Fire & Climate",
+   "hue": 82,
+   "anchors": [
+    "8M233DCD",
+    "439LYVBV",
+    "WLLB2RRY",
+    "SKFRHDBM",
+    "IK93W4IA",
+    "MR3D3A5F",
+    "DL6Y8FP6",
+    "7SPPLANC",
+    "ULV764RX",
+    "ZAGNQU78"
+   ]
+  },
+  {
+   "name": "Severity & Recovery",
+   "hue": 42,
+   "anchors": [
+    "EHY2T5SD",
+    "S9JMT5HU",
+    "43AB4SKU",
+    "Q684R2SN",
+    "IXLKNMC5",
+    "XS8S9RKP",
+    "6YQQM3LG",
+    "QHUE4UF5",
+    "R8YI2UR9",
+    "F3JWL66Q"
+   ]
+  }
+ ],
+ "groves": [
+  {
+   "name": "Fuel treatments & prescribed fire",
+   "blurb": "Thinning, prescribed burning and mechanical treatments: what they do to forest structure, fuels and the severity of the next fire.",
+   "anchors": [
+    "7UDX6N8U",
+    "S9EITQKX",
+    "IUGQUVWD",
+    "KXG48KRL",
+    "T9KJ5288",
+    "GF2PP88B",
+    "VJS763FA",
+    "DNF24LNV"
+   ]
+  },
+  {
+   "name": "Tree mortality: fire, drought & insects",
+   "blurb": "Crown scorch models, bark beetles and climate stress: why trees die after fire, and why background mortality is rising across the West.",
+   "anchors": [
+    "L4L9XKRE",
+    "Y7GS8RZY",
+    "EZEJJRV5",
+    "4H733CSH",
+    "9DZEY5YF",
+    "Y8I4LFIP",
+    "B3Z56SXN",
+    "BRXLT2Y2"
+   ]
+  },
+  {
+   "name": "Snags & their afterlife",
+   "blurb": "How long fire-killed trees stay standing, how they decay, and what salvage logging changes.",
+   "anchors": [
+    "LQM44PSH",
+    "X87VVYE6",
+    "ZFJ3H3N6",
+    "VNJ7JI3B",
+    "FWYGATCC",
+    "ZMQXEJ9R",
+    "8F2VC9HD",
+    "MW9NVALG"
+   ]
+  },
+  {
+   "name": "Forests, carbon & global change",
+   "blurb": "Forest carbon, global forest-cover change and how forests and climate feed back on each other.",
+   "anchors": [
+    "4VKBB94X",
+    "QDIX9AAY",
+    "SP3ECMF5",
+    "8Y3QTG34",
+    "TQ6YVIML",
+    "267SN93C",
+    "52VU5BQY",
+    "KVXI9267"
+   ]
+  },
+  {
+   "name": "Resprouting, bark & buds",
+   "blurb": "Epicormic buds, bark thickness and the evolutionary ecology of trees that resprout after fire instead of reseeding.",
+   "anchors": [
+    "RMTGTLKW",
+    "BITFIBGQ",
+    "8448AA8B",
+    "4BQMPVGW",
+    "B4QBDXVB",
+    "GVFFLUSM",
+    "XWPTVA8D",
+    "IDMLCS4E"
+   ]
+  },
+  {
+   "name": "Giant sequoia & Sierra fire history",
+   "blurb": "Fire scars, regeneration pulses and water balance in the southern Sierra Nevada's giant sequoia groves.",
+   "anchors": [
+    "78EL87UN",
+    "ZC79XX2W",
+    "U6IIK3EH",
+    "NR6QKAQB",
+    "5IXLUIJN",
+    "NU88Z4YQ",
+    "RUHCL4I5",
+    "56BNKH3G"
+   ]
+  },
+  {
+   "name": "Coast redwood ecology",
+   "blurb": "Fire history, prescribed burning, growth and carbon in Sequoia sempervirens forests.",
+   "anchors": [
+    "WJ92BVRF",
+    "9UJF55NX",
+    "UDFVKBJ6",
+    "4D4K8ADR",
+    "RHL5KWUR",
+    "7YGTEC62",
+    "IJ42IN8W",
+    "QAUY23BJ"
+   ]
+  },
+  {
+   "name": "Big trees & forest structure",
+   "blurb": "Large-diameter and scattered trees as keystone structures, and how forests develop structurally after disturbance.",
+   "anchors": [
+    "T6D32SAM",
+    "X8JJB6UG",
+    "QYY7RMJQ",
+    "6M49XHTN",
+    "FHFDUI58",
+    "DWNGQCD3",
+    "2VW6LWK4",
+    "3HJ5T4XE"
+   ]
+  },
+  {
+   "name": "Heterogeneity & biodiversity",
+   "blurb": "Structural and environmental heterogeneity as a driver of species richness, from habitat structure to LiDAR-mapped ecosystems.",
+   "anchors": [
+    "Z7G9MVAE",
+    "STBYBMIM",
+    "UM9ZH8R4",
+    "LLXXJ4PF",
+    "842JI4LI",
+    "VVU2AAAZ",
+    "96G3S8JU",
+    "NU76GWYE"
+   ]
+  },
+  {
+   "name": "Microclimate & canopy buffering",
+   "blurb": "How canopies cool the understory, and what fire and thinning do to forest microclimates.",
+   "anchors": [
+    "GYQAUUMB",
+    "I2TQJWIT",
+    "5QRPPYBU",
+    "DXPXH2JY",
+    "ATFVZTZM",
+    "SH2RI3GJ",
+    "346KUE22",
+    "VTLHLVTA"
+   ]
+  },
+  {
+   "name": "The modelling toolkit",
+   "blurb": "Boosted regression trees, caret, mixed models and deep learning: the statistical and machine-learning methods behind the analyses.",
+   "anchors": [
+    "JPP8L3Y5",
+    "UE8KIECR",
+    "LLGW7ZWS",
+    "GQSJEWLA",
+    "5542XRPX",
+    "GL5PGL5V",
+    "IYUF68W4",
+    "TZ9JV7LX"
+   ]
+  },
+  {
+   "name": "Drones, photogrammetry & LiDAR",
+   "blurb": "Structure-from-motion, UAV imagery and laser scanning for measuring trees, canopies and biomass from above.",
+   "anchors": [
+    "3ZPLCIQ6",
+    "ZMFMFFM4",
+    "GA3C9G8C",
+    "8QHXXZSI",
+    "TPPDXNSS",
+    "2TB43E8Z",
+    "BQQQW55E",
+    "BQXGUP87"
+   ]
+  },
+  {
+   "name": "Warming climate, bigger fires",
+   "blurb": "How anthropogenic warming, earlier springs and drier fuels are lengthening fire seasons and growing area burned in the West.",
+   "anchors": [
+    "8M233DCD",
+    "439LYVBV",
+    "WLLB2RRY",
+    "SKFRHDBM",
+    "IK93W4IA",
+    "MR3D3A5F",
+    "DL6Y8FP6",
+    "7SPPLANC"
+   ]
+  },
+  {
+   "name": "Measuring burn severity",
+   "blurb": "dNBR, RdNBR, MTBS and the field plots used to check them: how burn severity gets mapped, and where those maps break down.",
+   "anchors": [
+    "EHY2T5SD",
+    "S9JMT5HU",
+    "43AB4SKU",
+    "2C4FEUEB",
+    "4B28VG7Y",
+    "MEKX344U",
+    "SDPY5GFM",
+    "XJIW4CUC"
+   ]
+  },
+  {
+   "name": "Stand-replacing fire & refugia",
+   "blurb": "Large high-severity patches in California conifer forests: where they form, how they reburn, and the refugia that survive them.",
+   "anchors": [
+    "XS8S9RKP",
+    "6YQQM3LG",
+    "QHUE4UF5",
+    "R8YI2UR9",
+    "42RPHSDN",
+    "PI54QNGW",
+    "CYEGLJ4K",
+    "G6K99AZN"
+   ]
+  },
+  {
+   "name": "Regeneration & resilience",
+   "blurb": "Seedlings, seed sources and planting, and whether conifer forests can still come back after fire in a hotter climate.",
+   "anchors": [
+    "Q684R2SN",
+    "IXLKNMC5",
+    "F3JWL66Q",
+    "KNJCBTLB",
+    "I6WWPPIJ",
+    "CTPQCDZY",
+    "QB8IQBQ8",
+    "22GPLE5Q"
+   ]
+  }
+ ]
+}

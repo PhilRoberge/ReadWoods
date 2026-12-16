@@ -1,0 +1,8 @@
+{
+  "title": "ReadWoods",
+  "owner": "Philippe Roberge",
+  "groves": 16,
+  "regions": 6,
+  "include_collections": true,
+  "exclude_collections": ["^All Articles$", "^My Library$", "^Other$", "^ze other", "^Quals", "^ESS", "presentation papers", "examples"]
+}

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ReadWoods: a living map of my Zotero library</title>
+  <meta name="description" content="Every paper in a Zotero library, mapped by what it says and who it cites. Clusters, citation flows, and the papers the library leans on but never saved.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <meta property="og:title" content="ReadWoods: a living map of my Zotero library">
+  <meta property="og:image" content="https://philroberge.github.io/ReadWoods/assets/preview.jpg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;0,900;1,400&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400;1,8..60,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#top">Read<span>Woods</span></a>
+    <nav>
+      <a href="#map">The map</a>
+      <a href="#groves">Groves</a>
+      <a href="#flows">Flows</a>
+      <a href="#foundations">Foundations</a>
+      <a href="#frontier">Frontier</a>
+      <a href="#how">How it works</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero wrap">
+    <h1 class="title">
+      <span class="wordmark">Read<em>Woods</em></span>
+      <span class="divider" aria-hidden="true"></span>
+      <span class="subtitle">A living map of everything in my Zotero library</span>
+    </h1>
+    <p class="byline">Built from <strong data-owner></strong>'s Zotero library · <span data-built></span></p>
+    <p class="lede">Every paper I've saved is a tree. Which ones grow together?</p>
+    <p class="intro">
+      Each dot is one paper. Papers sit close together when they <b>say similar things</b>
+      (read by SPECTER2, a language model trained on science) and when they <b>cite the same work</b>
+      (the reference lists behind Connected Papers). Clusters of papers form <b>groves</b>, and groves
+      form regions. Hover to read, click to open a paper, then <b>explore its connections</b> to
+      see its neighbourhood as a citation graph.
+    </p>
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <section id="map" class="explorer wrap">
+    <div class="explorer-grid">
+      <div class="stage" id="stage">
+        <div class="stage-toolbar">
+          <div class="seg" role="group" aria-label="Layout">
+            <span class="seg-label">Layout</span>
+            <button data-layout="xy" class="on" title="Text and citations together">Fused</button>
+            <button data-layout="xs" title="Only what the papers say">Meaning</button>
+            <button data-layout="xc" title="Mostly who the papers cite">Citations</button>
+          </div>
+          <div class="seg keep" role="group" aria-label="Colour">
+            <span class="seg-label">Colour</span>
+            <button data-color="grove" class="on">Grove</button>
+            <button data-color="year">Year</button>
+            <button data-color="cites">Impact</button>
+          </div>
+          <div class="seg" role="group" aria-label="Links">
+            <span class="seg-label">Links</span>
+            <button data-links="cite" class="on" title="Direct citations between your papers">Citations</button>
+            <button data-links="sim" title="Each paper's three nearest neighbours">Nearest</button>
+            <button data-links="none">Off</button>
+          </div>
+          <div class="seg" id="col-seg" aria-label="Collection">
+            <span class="seg-label">Collection</span>
+            <select id="col-select"><option value="">All papers</option></select>
+          </div>
+          <div class="search">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="search" type="search" placeholder="Search titles, authors, keywords…" autocomplete="off" spellcheck="false">
+            <div class="search-results" id="search-results"></div>
+          </div>
+        </div>
+
+        <div class="graph-bar" id="graph-bar">
+          <button class="pill" id="gb-back"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M15 18l-6-6 6-6"/></svg>Back to map</button>
+          <button class="pill ghost" id="gb-prev" title="Previous paper">↶</button>
+          <div class="gb-title" id="gb-title"></div>
+        </div>
+
+        <div class="big-year" id="big-year"></div>
+        <canvas id="map-canvas" aria-label="Map of papers"></canvas>
+        <div class="tooltip" id="tooltip"></div>
+
+        <div class="map-corner">
+          <div class="legend-year" id="legend-year"><span id="ly-a"></span><span class="bar" id="ly-bar"></span><span id="ly-b"></span></div>
+          <div id="corner-note"></div>
+        </div>
+        <div class="zoom-btns">
+          <button id="zoom-in" aria-label="Zoom in">+</button>
+          <button id="zoom-out" aria-label="Zoom out">−</button>
+          <button id="zoom-reset" aria-label="Reset view" title="Reset view">⤢</button>
+        </div>
+
+        <div class="timeline" id="timeline">
+          <button class="play" id="play" aria-label="Play the library through time">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" id="play-icon"><path d="M7 4v16l13-8z"/></svg>
+          </button>
+          <div class="tl-label">Publication year · drag to filter</div>
+          <svg id="timeline-svg"></svg>
+        </div>
+      </div>
+
+      <aside class="panel" id="panel" aria-live="polite"></aside>
+    </div>
+    <p class="hint"><kbd>scroll</kbd> zoom · <kbd>drag</kbd> pan · <kbd>click</kbd> a paper · <kbd>/</kbd> search · <kbd>esc</kbd> clear · play ▶ to watch the library grow year by year</p>
+  </section>
+
+  <section id="groves" class="block wrap">
+    <div class="kicker">The groves</div>
+    <h2 class="sec">What the library is about</h2>
+    <p class="sec-lede">Ward clustering finds the groves; c-TF-IDF picks out the words each grove uses more than the rest of the library. Click a grove's name to fly to it on the map, or a paper to open it.</p>
+    <div id="grove-cards"></div>
+  </section>
+
+  <section id="flows" class="block wrap">
+    <div class="kicker">Flows</div>
+    <h2 class="sec">How the groves talk to each other</h2>
+    <p class="sec-lede">Every ribbon is a set of citations from papers in one grove to papers in another. A thick ribbon means two parts of the library are in constant conversation; a thin one marks a place where a new connection could be made.</p>
+    <div class="flows-grid">
+      <div class="chord-wrap"><svg id="chord"></svg><div class="chord-tip" id="chord-tip"></div></div>
+      <div>
+        <h3 class="region-head" style="border:0;margin-top:0"><span style="font-family:var(--serif);font-size:21px">Busiest crossings</span></h3>
+        <ul class="flow-list" id="flow-list"></ul>
+        <h3 class="region-head" style="border:0"><span style="font-family:var(--serif);font-size:21px">Bridge papers</span></h3>
+        <p class="sec-lede" style="font-size:14.5px;margin-bottom:8px">Papers whose closest neighbours come from several groves at once. These are the papers that hold the forest together.</p>
+        <div id="bridges"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="foundations" class="block wrap">
+    <div class="two-col">
+      <div>
+        <div class="kicker">Foundations</div>
+        <h2 class="sec">Roots you haven't saved</h2>
+        <p class="sec-lede">Outside papers that your library cites again and again but that aren't in Zotero. Connected Papers calls these <i>prior works</i>. Use <b>Place on map</b> to see where each one would grow.</p>
+        <ol class="ext-list" id="foundation-list"></ol>
+      </div>
+      <div id="frontier">
+        <div class="kicker">Frontier</div>
+        <h2 class="sec">New growth around you</h2>
+        <p class="sec-lede">Recent papers (2018 onwards) that cite many papers in your library. Connected Papers calls these <i>derivative works</i>: a reading list of what has grown from your corner of the literature.</p>
+        <ol class="ext-list" id="frontier-list"></ol>
+      </div>
+    </div>
+  </section>
+
+  <section id="how" class="block wrap">
+    <div class="kicker">How it works</div>
+    <h2 class="sec">From a Zotero database to a forest</h2>
+    <p class="sec-lede">Four small Python scripts turn a local Zotero library into one JSON file. This page is plain HTML, CSS and D3, so it runs anywhere, including GitHub Pages.</p>
+    <div class="how-grid">
+      <div class="how-step"><div class="hn">1</div><h4>Read Zotero</h4><p>Copies <code>zotero.sqlite</code> and reads titles, authors, abstracts, DOIs and collections, plus Zotero's own full-text index for papers without abstracts. Nothing is written back.</p></div>
+      <div class="how-step"><div class="hn">2</div><h4>Ask OpenAlex who cites whom</h4><p>Looks up every paper by DOI or title to get its reference list. This gives direct citations inside the library, plus outside papers your library leans on, and newer ones that build on it.</p></div>
+      <div class="how-step"><div class="hn">3</div><h4>Embed meaning + citations</h4><p>SPECTER2 turns title and abstract into a 768-number fingerprint. Each reference list becomes a second fingerprint (TF-IDF over cited works, compressed by SVD). The <i>Fused</i> layout weighs the two equally.</p></div>
+      <div class="how-step"><div class="hn">4</div><h4>Map, cluster, label</h4><p>UMAP flattens the fingerprints to 2-D. Ward clustering on an 8-D UMAP gives regions and groves, and c-TF-IDF finds each grove's words. Names are hand-tuned in <code>names.json</code>.</p></div>
+    </div>
+    <pre class="code"><span class="c"># grow your own forest from your own Zotero library</span>
+git clone https://github.com/PhilRoberge/ReadWoods && cd ReadWoods
+pip install -r requirements.txt
+python pipeline/run.py            <span class="c"># reads ~/Zotero, writes docs/data/library.json</span>
+python -m http.server -d docs 8000 <span class="c"># open http://localhost:8000</span></pre>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <span><b style="color:var(--ink);font-family:var(--serif)">Read<span style="color:var(--vermilion)">Woods</span></b> · citation data from <a href="https://openalex.org">OpenAlex</a> · embeddings by <a href="https://huggingface.co/allenai/specter2_base">SPECTER2</a> · layout by <a href="https://umap-learn.readthedocs.io">UMAP</a> · drawn with <a href="https://d3js.org">D3</a></span>
+    <span data-built-foot></span>
+  </div>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+# local caches: Zotero extracts (incl. full-text snippets), OpenAlex responses, embeddings
+pipeline/cache/
+__pycache__/
+*.pyc
+.DS_Store
+.claude/
+.venv/
