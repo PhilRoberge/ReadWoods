@@ -1,9 +1,9 @@
 {
- "_comment": "Human names for clusters. Each name goes to the cluster holding most of its anchor papers (Zotero item keys), and only if that cluster holds at least ~35% of them, so names survive re-runs but never stick to the wrong cluster. 'hue' (0-360, HCL) sets a region's colour family. Regenerate anchors after renaming with: python pipeline/run.py --rename",
+ "_comment": "Human names for clusters ('groves' here are the districts on the map). Each name goes to the cluster holding most of its anchor papers (Zotero item keys), and only if that cluster holds at least ~35% of them, so names survive re-runs but never stick to the wrong cluster. A region's 'color' is its base colour; its districts fan out around it. Regenerate anchors after renaming with: python pipeline/run.py --rename",
  "regions": [
   {
    "name": "Disturbance & Mortality",
-   "hue": 8,
+   "color": "#953bc9",
    "anchors": [
     "4VKBB94X",
     "L4L9XKRE",
@@ -19,7 +19,7 @@
   },
   {
    "name": "Fire-Adapted Traits",
-   "hue": 312,
+   "color": "#577b14",
    "anchors": [
     "RMTGTLKW",
     "BITFIBGQ",
@@ -35,7 +35,7 @@
   },
   {
    "name": "Forest Ecology & Giants",
-   "hue": 150,
+   "color": "#46bf8b",
    "anchors": [
     "78EL87UN",
     "ZC79XX2W",
@@ -51,7 +51,7 @@
   },
   {
    "name": "Sensing & Methods",
-   "hue": 238,
+   "color": "#35b5f7",
    "anchors": [
     "JPP8L3Y5",
     "3ZPLCIQ6",
@@ -67,7 +67,7 @@
   },
   {
    "name": "Fire & Climate",
-   "hue": 82,
+   "color": "#ef8a15",
    "anchors": [
     "8M233DCD",
     "439LYVBV",
@@ -83,7 +83,7 @@
   },
   {
    "name": "Severity & Recovery",
-   "hue": 42,
+   "color": "#e0427f",
    "anchors": [
     "EHY2T5SD",
     "S9JMT5HU",

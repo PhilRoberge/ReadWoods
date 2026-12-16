@@ -1,4 +1,4 @@
-"""Run the whole ReadWoods pipeline: Zotero -> OpenAlex -> embeddings -> map.
+"""Run the whole ZoteRoute pipeline: Zotero -> OpenAlex -> embeddings -> map.
 
     python pipeline/run.py                  # everything, reading ~/Zotero
     python pipeline/run.py --zotero-dir D   # a Zotero data directory elsewhere

@@ -345,6 +345,7 @@ def main():
             "id": r,
             "name": rname.get(r, {}).get("name") or max(
                 (groves[g] for g in range(N_GROVES) if grove_region[g] == r), key=lambda x: x["n"])["name"],
+            "color": rname.get(r, {}).get("color"),
             "hue": rname.get(r, {}).get("hue", (r * 137.5 + 30) % 360),
             "kw": region_kw[r],
             "n": int(m.sum()),
@@ -384,7 +385,7 @@ def main():
     years = [p["y"] for p in papers if p["y"]]
     data = {
         "meta": {
-            "title": CONFIG.get("title", "ReadWoods"),
+            "title": CONFIG.get("title", "ZoteRoute"),
             "owner": CONFIG.get("owner", ""),
             "n": n,
             "citations": int(sum(len(v) for v in cites_out.values())),

@@ -1,4 +1,4 @@
-/* ReadWoods — a living map of a Zotero library.
+/* ZoteRoute — a map of a Zotero library.
  * Canvas map (UMAP layouts + citation threads) that can fold into a
  * Connected-Papers-style force graph around any paper. Plain D3, no build.
  */
@@ -54,7 +54,7 @@
 
   // ------------------------------------------------------------------ boot
   fetch('data/library.json').then(r => r.json()).then(init).catch(err => {
-    stage.innerHTML = `<p style="padding:40px;color:#e8eee6">Could not load data/library.json — run <code>python pipeline/run.py</code> first, and serve the docs/ folder over http.<br><small>${esc(err)}</small></p>`;
+    stage.innerHTML = `<p style="padding:40px;color:#151a2d">Could not load data/library.json — run <code>python pipeline/run.py</code> first, and serve the docs/ folder over http.<br><small>${esc(err)}</small></p>`;
   });
 
   function init(data) {
@@ -100,30 +100,35 @@
     window.addEventListener('keydown', onKey);
 
     intro();
+    document.fonts?.ready.then(() => kick());   // redraw canvas labels once the web fonts arrive
   }
 
   // ------------------------------------------------------------------ colour
   function buildColors() {
-    R.forEach(r => {
+    // each region has one base colour (names.json); its districts fan out around it in hue and lightness
+    R.forEach((r, i) => {
+      const base = d3.hcl(r.color || d3.hcl(r.hue ?? i * 60, 60, 60).formatHex());
       const k = r.groves.length;
-      const step = k > 3 ? 12 : 15;
+      const step = k > 3 ? 8 : 11;
       r.groves.forEach((g, j) => {
-        const h = r.hue + (j - (k - 1) / 2) * step;
-        const L = j % 2 ? 80 : 69;
-        G[g].color = d3.hcl(h, 64, L).formatHex();
-        G[g].ink = d3.hcl(h, 60, 44).formatHex();
-        G[g].label = d3.hcl(h, 38, 91).formatHex();
+        const h = base.h + (j - (k - 1) / 2) * step;
+        const L = k === 1 ? base.l : clamp(base.l + (j % 2 ? 7 : -7), 36, 74);
+        G[g].color = d3.hcl(h, base.c, L).formatHex();
+        G[g].ink = d3.hcl(h, Math.min(base.c, 60), Math.min(42, base.l - 14)).formatHex();
+        G[g].label = G[g].ink;
       });
-      r.color = d3.hcl(r.hue, 52, 72).formatHex();
-      r.ink = d3.hcl(r.hue, 55, 42).formatHex();
+      r.color = base.formatHex();
+      r.ink = d3.hcl(base.h, Math.min(base.c, 58), Math.min(40, base.l - 16)).formatHex();
     });
+    const stops = R.map((r, i) => `${r.color} ${(i / R.length * 100).toFixed(2)}% ${((i + 1) / R.length * 100).toFixed(2)}%`);
+    document.documentElement.style.setProperty('--route', `linear-gradient(90deg, ${stops.join(', ')})`);
     const years = P.map(p => p.y).filter(Boolean).sort(d3.ascending);
     Y0 = years[0]; Y1 = years[years.length - 1];
     T0 = Math.max(Y0, Math.floor(d3.quantile(years, 0.025) / 5) * 5);   // timeline start; older papers pile into the first bar
     const lo = d3.quantile(years, 0.04);
-    yearColor = d3.scaleSequential(d3.interpolateRgbBasis(['#2a6f62', '#4fae86', '#b8db7a', '#ffd166', '#ff9a4a', '#ff4f3a'])).domain([lo, Y1]).clamp(true);
+    yearColor = d3.scaleSequential(d3.interpolateRgbBasis(['#aabde2', '#7397da', '#4471cc', '#2a4ca4', '#172b6b'])).domain([lo, Y1]).clamp(true);
     const cmax = Math.log1p(d3.max(P, p => p.c));
-    citeColor = d3.scaleSequential(d3.interpolateRgbBasis(['#3d6b5c', '#7fb59a', '#efe39a', '#ffb54d', '#ff5a3c'])).domain([0, cmax]);
+    citeColor = d3.scaleSequential(d3.interpolateRgbBasis(['#f1b45e', '#e7853b', '#cc5843', '#953462', '#521b5a'])).domain([0, cmax]);
     const bar = $('#ly-bar');
     bar.style.background = `linear-gradient(90deg, ${d3.range(0, 1.01, 0.1).map(t => yearColor(lerp(lo, Y1, t))).join(',')})`;
   }
@@ -131,7 +136,7 @@
   function colorOf(p) {
     if (S.color === 'year') {
       const sc = S.graphYear && NODES[p.id].inGraph ? S.graphYear : yearColor;
-      return p.y ? sc(p.y) : '#5d7468';
+      return p.y ? sc(p.y) : '#b8bdcb';
     }
     if (S.color === 'cites') return citeColor(Math.log1p(p.c));
     return G[p.g].color;
@@ -363,7 +368,7 @@
       ctx.lineWidth = 1 / a;
       S.contours.forEach((c, i) => {
         ctx.beginPath(); path(c);
-        ctx.strokeStyle = `rgba(190, 210, 194, ${(0.035 + i * 0.006) * S.contourA * mapA})`;
+        ctx.strokeStyle = `rgba(52, 62, 96, ${(0.045 + i * 0.007) * S.contourA * mapA})`;
         ctx.stroke();
       });
       S.territories.forEach((c, g) => {
@@ -371,10 +376,10 @@
         const on = (S.focus?.type === 'grove' && S.focus.id === g) || S.legendHover === g || (S.focus?.type === 'region' && G[g].region === S.focus.id);
         const dim = (S.legendHover != null && !on) || (S.focus && !on);
         ctx.beginPath(); path(c);
-        ctx.fillStyle = hexA(G[g].color, (on ? 0.13 : dim ? 0.015 : 0.045) * S.contourA * mapA);
+        ctx.fillStyle = hexA(G[g].color, (on ? 0.14 : dim ? 0.02 : 0.06) * S.contourA * mapA);
         ctx.fill();
         ctx.setLineDash([3 / a, 4 / a]);
-        ctx.strokeStyle = hexA(G[g].color, (on ? 0.7 : dim ? 0.06 : 0.22) * S.contourA * mapA);
+        ctx.strokeStyle = hexA(G[g].ink, (on ? 0.7 : dim ? 0.06 : 0.22) * S.contourA * mapA);
         ctx.lineWidth = (on ? 1.4 : 1) / a;
         ctx.stroke();
         ctx.setLineDash([]);
@@ -401,7 +406,7 @@
 
   function drawEdges(now) {
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = 'multiply';
     const focusId = S.hover ?? S.selected;
 
     if (S.mode === 'graph' || S.gt > 0.01) {
@@ -423,7 +428,7 @@
           byCol.get(key).push(n, m);
         }
       }
-      const base = focusId != null ? 0.025 : 0.06;
+      const base = focusId != null ? 0.035 : 0.11;
       ctx.lineWidth = 0.7;
       byCol.forEach((arr, col) => {
         ctx.beginPath();
@@ -451,7 +456,7 @@
       byCol.forEach((arr, col) => {
         ctx.beginPath();
         for (let i = 0; i < arr.length; i += 2) { ctx.moveTo(arr[i].sx, arr[i].sy); ctx.lineTo(arr[i + 1].sx, arr[i + 1].sy); }
-        ctx.strokeStyle = hexA(col, focusId != null ? 0.03 : 0.085);
+        ctx.strokeStyle = hexA(col, focusId != null ? 0.04 : 0.14);
         ctx.stroke();
       });
       if (focusId != null) {
@@ -475,9 +480,9 @@
     for (const [a, b, col] of draws) {
       const [qx, qy] = curve(a.sx, a.sy, b.sx, b.sy);
       ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.quadraticCurveTo(qx, qy, b.sx, b.sy);
-      ctx.strokeStyle = hexA(col, 0.55); ctx.stroke();
+      ctx.strokeStyle = hexA(col, 0.7); ctx.stroke();
     }
-    // sap flowing from citing paper to cited paper
+    // dots flowing from citing paper to cited paper
     if (!REDUCE) {
       for (const [a, b, col] of draws) {
         const [qx, qy] = curve(a.sx, a.sy, b.sx, b.sy);
@@ -502,7 +507,7 @@
       ctx.beginPath();
       ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy);
       ctx.lineWidth = 0.6 + e.wn * 2.6;
-      ctx.strokeStyle = `rgba(214, 228, 216, ${(0.05 + e.wn * 0.3) * ga})`;
+      ctx.strokeStyle = `rgba(60, 68, 98, ${(0.07 + e.wn * 0.32) * ga})`;
       ctx.stroke();
     }
     // citation arrows inside the graph: bright for the centre paper (or the hovered one), faint otherwise
@@ -514,11 +519,11 @@
       const [qx, qy] = curve(a.sx, a.sy, b.sx, b.sy, 0.12);
       ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.quadraticCurveTo(qx, qy, b.sx, b.sy);
       ctx.setLineDash([2, 4]); ctx.lineWidth = mine ? 1.3 : 0.8;
-      ctx.strokeStyle = `rgba(255, 110, 70, ${(mine ? 0.75 : 0.12) * ga})`; ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = `rgba(59, 62, 224, ${(mine ? 0.8 : 0.16) * ga})`; ctx.stroke(); ctx.setLineDash([]);
       if (!REDUCE && mine) {
         const t = ((now / 1900) + (e.from * 0.173 % 1)) % 1, u = 1 - t;
         const x = u * u * a.sx + 2 * u * t * qx + t * t * b.sx, y = u * u * a.sy + 2 * u * t * qy + t * t * b.sy;
-        ctx.beginPath(); ctx.arc(x, y, 2, 0, Math.PI * 2); ctx.fillStyle = `rgba(255, 140, 90, ${ga})`; ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, 2, 0, Math.PI * 2); ctx.fillStyle = `rgba(59, 62, 224, ${ga})`; ctx.fill();
       }
     }
   }
@@ -527,8 +532,8 @@
     const kz = Math.pow(zt.k, 0.45);
     const focusId = S.hover ?? S.selected;
     ctx.save();
-    // glow pass
-    ctx.globalCompositeOperation = 'lighter';
+    // soft halo pass (multiply, so overlaps deepen like ink on paper)
+    ctx.globalCompositeOperation = 'multiply';
     for (const n of NODES) {
       if (n.a < 0.02 || n.rs < 0.02) continue;
       const r = radiusOf(n, kz);
@@ -546,7 +551,7 @@
       if (n.sx < -20 || n.sy < -20 || n.sx > W + 20 || n.sy > H + 20) continue;
       ctx.beginPath(); ctx.arc(n.sx, n.sy, r, 0, Math.PI * 2);
       ctx.fillStyle = hexA(n.col, n.a); ctx.fill();
-      if (n.a > 0.5) { ctx.lineWidth = 0.8; ctx.strokeStyle = `rgba(10,22,16,${0.6 * n.a})`; ctx.stroke(); }
+      if (n.a > 0.5) { ctx.lineWidth = 1; ctx.strokeStyle = `rgba(255,255,255,${0.95 * n.a})`; ctx.stroke(); }
     }
     // rings
     const ring = (id, col, w, pad) => {
@@ -554,9 +559,9 @@
       ctx.beginPath(); ctx.arc(n.sx, n.sy, radiusOf(n, kz) + pad, 0, Math.PI * 2);
       ctx.lineWidth = w; ctx.strokeStyle = col; ctx.stroke();
     };
-    if (S.selected != null) { ring(S.selected, '#fff8ef', 2, 3.5); ring(S.selected, 'rgba(255,90,60,.9)', 1.5, 7); }
-    if (S.hover != null && S.hover !== S.selected) ring(S.hover, '#fff8ef', 1.6, 3);
-    if (S.mode === 'graph' && S.graph) ring(S.graph.cid, 'rgba(255,90,60,.95)', 2.2, 9);
+    if (S.selected != null) { ring(S.selected, '#151a2d', 2, 3.5); ring(S.selected, 'rgba(59,62,224,.85)', 1.5, 7); }
+    if (S.hover != null && S.hover !== S.selected) ring(S.hover, '#151a2d', 1.5, 3);
+    if (S.mode === 'graph' && S.graph) ring(S.graph.cid, 'rgba(59,62,224,.95)', 2.2, 9);
     ctx.restore();
   }
 
@@ -573,7 +578,7 @@
     x /= links.length || 1; y /= links.length || 1;
     gh.sx = x; gh.sy = y;
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = 'multiply';
     ctx.setLineDash([3, 4]);
     ctx.lineWidth = 1;
     for (const n of links) {
@@ -583,14 +588,14 @@
     ctx.setLineDash([]);
     const pulse = (now % 1800) / 1800;
     ctx.beginPath(); ctx.arc(x, y, 8 + pulse * 26, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(255, 90, 60, ${0.7 * (1 - pulse)})`; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = `rgba(59, 62, 224, ${0.7 * (1 - pulse)})`; ctx.lineWidth = 2; ctx.stroke();
     ctx.globalCompositeOperation = 'source-over';
     star(x, y, 11, 5);
-    ctx.fillStyle = '#fff3e6'; ctx.fill();
-    ctx.lineWidth = 2; ctx.strokeStyle = '#ff5a3c'; ctx.stroke();
-    ctx.font = '600 italic 14px "Source Serif 4", Georgia, serif';
+    ctx.lineWidth = 3; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+    ctx.fillStyle = '#3b3ee0'; ctx.fill();
+    ctx.font = '700 14px "Bricolage Grotesque", sans-serif';
     const label = trunc(gh.ext.t, 46);
-    halo(label, x, y - 20, '#ffd9c9', 'center');
+    halo(label, x, y - 20, '#151a2d', 'center');
     ctx.restore();
   }
 
@@ -606,7 +611,7 @@
   function halo(text, x, y, fill, align = 'center', haloW = 4) {
     ctx.textAlign = align; ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
-    ctx.lineWidth = haloW; ctx.strokeStyle = 'rgba(9, 20, 14, 0.88)';
+    ctx.lineWidth = haloW; ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
     ctx.strokeText(text, x, y);
     ctx.fillStyle = fill; ctx.fillText(text, x, y);
   }
@@ -634,14 +639,14 @@
         const n = NODES[id], p = n.p;
         const isC = id === S.graph.cid;
         const txt = `${p.a[0] || 'Anon.'}${p.na > 2 ? ' et al.' : p.na === 2 ? ' & ' + p.a[1] : ''}${p.y ? ', ' + p.y : ''}`;
-        ctx.font = isC ? '700 13.5px Lato, sans-serif' : (id === S.hover ? '700 12px Lato, sans-serif' : '400 11.5px Lato, sans-serif');
+        ctx.font = isC ? '600 13.5px "IBM Plex Sans", sans-serif' : (id === S.hover ? '600 12px "IBM Plex Sans", sans-serif' : '400 11.5px "IBM Plex Sans", sans-serif');
         const w = ctx.measureText(txt).width;
         const r = radiusOf(n, kz);
         const b = { x: n.sx - w / 2 - 2, y: n.sy + r + 3, w: w + 4, h: 15 };
         if (!isC && id !== S.hover && hits(b)) continue;
         placed.push(b);
         ctx.globalAlpha = S.gt;
-        halo(txt, n.sx, n.sy + r + 10, isC ? '#ffffff' : 'rgba(232,238,230,.88)', 'center', 3.5);
+        halo(txt, n.sx, n.sy + r + 10, isC ? '#151a2d' : 'rgba(21,26,45,.72)', 'center', 3.5);
       }
       ctx.restore();
       return;
@@ -654,12 +659,12 @@
     // region labels when zoomed out
     const regionA = clamp((0.92 - k) / 0.2, 0, 1);
     if (regionA > 0.01) {
-      ctx.font = '900 13px Lato, sans-serif';
+      ctx.font = '500 12.5px "IBM Plex Mono", monospace';
       R.forEach((r, i) => {
         const x = toSX(rc[i][0]), y = toSY(rc[i][1]);
         const txt = r.name.toUpperCase().split('').join(' ');
         ctx.globalAlpha = regionA * la;
-        halo(txt, x, y, hexA(r.color, 0.95), 'center', 5);
+        halo(txt, x, y, hexA(r.ink, 0.92), 'center', 5);
         const w = ctx.measureText(txt).width;
         placed.push({ x: x - w / 2, y: y - 9, w, h: 18 });
       });
@@ -678,7 +683,7 @@
         const on = S.legendHover === g || (S.focus?.type === 'grove' && S.focus.id === g);
         const dim = (S.legendHover != null || S.focus) && !on && !(S.focus?.type === 'region' && G[g].region === S.focus.id);
         const lines = wrap2(G[g].name, 22);
-        ctx.font = `italic 600 ${on ? size + 2 : size}px "Source Serif 4", Georgia, serif`;
+        ctx.font = `${on ? 800 : 700} ${on ? size + 2 : size}px "Bricolage Grotesque", sans-serif`;
         const w = Math.max(...lines.map(l => ctx.measureText(l).width));
         const lh = size * 1.12;
         let x = toSX(gc[g][0]), y = toSY(gc[g][1]);
@@ -694,14 +699,14 @@
         }
         placed.push(b);
         ctx.globalAlpha = groveA * (dim ? 0.25 : 1);
-        lines.forEach((l, i) => halo(l, x, y - hgt / 2 + lh * (i + 0.5), on ? '#ffffff' : G[g].label, 'center', 5));
+        lines.forEach((l, i) => halo(l, x, y - hgt / 2 + lh * (i + 0.5), on ? '#151a2d' : G[g].label, 'center', 5));
       }
     }
 
     // paper labels when zoomed well in
     const paperA = clamp((k - 2.6) / 0.8, 0, 1) * la;
     if (paperA > 0.01) {
-      ctx.font = '400 11px Lato, sans-serif';
+      ctx.font = '400 11px "IBM Plex Sans", sans-serif';
       const kz = Math.pow(k, 0.45);
       const vis = NODES.filter(n => n.a > 0.5 && n.sx > 0 && n.sx < W && n.sy > 40 && n.sy < H).sort((a, b) => b.p.c - a.p.c).slice(0, 90);
       for (const n of vis) {
@@ -712,7 +717,7 @@
         if (hits(b)) continue;
         placed.push(b);
         ctx.globalAlpha = paperA * Math.min(1, n.a);
-        halo(txt, n.sx + r + 4, n.sy, 'rgba(232,238,230,.85)', 'left', 3);
+        halo(txt, n.sx + r + 4, n.sy, 'rgba(21,26,45,.7)', 'left', 3);
       }
     }
     ctx.restore();
@@ -1082,7 +1087,7 @@
       svg.append('g').attr('class', 'axis').attr('transform', `translate(0,${h - m.b})`)
         .call(d3.axisBottom(x).tickValues(ticks).tickSize(3).tickPadding(4).tickFormat(yy => yy === T0 && T0 > Y0 ? `≤${T0}` : yy))
         .call(g => g.select('.domain').remove());
-      tl.cursor = svg.append('line').attr('y1', m.t - 6).attr('y2', h - m.b).attr('stroke', '#ff5a3c').attr('stroke-width', 2).attr('opacity', 0);
+      tl.cursor = svg.append('line').attr('y1', m.t - 6).attr('y2', h - m.b).attr('stroke', '#3b3ee0').attr('stroke-width', 2).attr('opacity', 0);
       const brush = d3.brushX().extent([[m.l, m.t - 6], [w - m.r, h - m.b]])
         .on('brush end', ({ selection, sourceEvent }) => {
           if (!sourceEvent) return;
@@ -1109,7 +1114,7 @@
     tl.bars
       .attr('fill', d => {
         if (S.color === 'year') return yearColor(d.v.data.y);
-        if (S.color === 'cites') return '#9fb8a6';
+        if (S.color === 'cites') return '#b9bfd0';
         return G[d.g].color;
       })
       .attr('opacity', d => {
@@ -1168,7 +1173,7 @@
     const stats = [
       [fmt(N), 'papers in the library, each one a dot on the map'],
       [fmt(D.meta.citations), 'citations between papers you saved', true],
-      [`${G.length}`, `groves of related work, nested in ${R.length} regions`],
+      [`${G.length}`, `districts of related work, nested in ${R.length} regions`],
       [`${d3.min(yrs)}–${d3.max(yrs)}`, `publication years, median ${d3.median(yrs)}`],
       [`${D.foundations.length}`, 'papers your library keeps citing that you haven’t saved', true],
     ];
@@ -1193,7 +1198,7 @@
       ${filtersOn ? `<div style="font-size:13px;color:var(--muted);margin-bottom:4px">${filterBits.join(' · ')} <button class="linkish" id="clear-filters">clear</button></div>` : `
       <div class="bigline"><span class="n accent">${fmt(D.meta.citations)}</span><span class="l">citations between them</span></div>`}
       <hr>
-      <h3>Regions &amp; groves</h3>
+      <h3>Regions &amp; districts</h3>
       <div id="legend">${R.map(r => `
         <div class="legend-region">
           <div class="lr-name" data-region="${r.id}" style="color:${r.ink}"><span>${esc(r.name)}</span><span>${r.n}</span></div>
@@ -1206,7 +1211,7 @@
         </div>`).join('')}
       </div>
       <hr>
-      <p class="empty-note" style="font-style:normal">Click a grove to fly there. Click any dot to open the paper; double-click to see its <b>connected papers</b> graph.</p>`;
+      <p class="empty-note" style="font-style:normal">Click a district to fly there. Click any dot to open the paper; double-click to see its <b>connected papers</b> graph.</p>`;
     $$('[data-grove]', panel).forEach(b => {
       const g = +b.dataset.grove;
       b.addEventListener('mouseenter', () => { S.legendHover = g; kick(); });
@@ -1318,7 +1323,7 @@
     const gc = d3.rollups(e.links, v => v.length, j => P[j].g).sort((a, b) => b[1] - a[1]);
     panel.innerHTML = `
       <div class="paper-card">
-        <div class="crumbs"><span style="color:var(--vermilion)">★ Not in your library</span></div>
+        <div class="crumbs"><span style="color:var(--accent)">★ Not in your library</span></div>
         <h2>${esc(e.t)}</h2>
         <div class="authors">${esc(e.a.join(', '))}${e.a.length >= 4 ? ' et al.' : ''}</div>
         <div class="venue">${esc(e.v)}${e.v && e.y ? ' · ' : ''}${e.y || ''}</div>
@@ -1364,7 +1369,7 @@
     host.innerHTML = rows.flat().map(r => `
       <div class="region-block" style="--n:${Math.min(4, r.groves.length)}">
         <div class="region-head">
-          <h3 style="color:${r.ink}">${esc(r.name)}</h3><span class="rc">${r.n} papers${r.groves.length > 1 ? ` · ${r.groves.length} groves` : ''}</span>
+          <h3 style="color:${r.ink}">${esc(r.name)}</h3><span class="rc">${r.n} papers${r.groves.length > 1 ? ` · ${r.groves.length} districts` : ''}</span>
           <span class="rbar">${r.groves.map(g => `<i style="background:${G[g].color}"></i>`).join('')}</span>
         </div>
         ${r.groves.map(g => groveCard(G[g])).join('')}
@@ -1391,7 +1396,7 @@
       const ymax = d3.max(cnt) || 1;
       svgEl.setAttribute('viewBox', `0 0 ${w} ${h + 12}`);
       svgEl.innerHTML = cnt.map((c, i) => `<rect x="${i * bw}" y="${h - (c / ymax) * h}" width="${Math.max(1, bw - 1)}" height="${(c / ymax) * h}" fill="${G[g].color}" rx="1"/>`).join('')
-        + `<text x="0" y="${h + 11}" font-size="9" fill="#6c6158">≤${lo}</text><text x="${w}" y="${h + 11}" font-size="9" fill="#6c6158" text-anchor="end">${Y1}</text>`;
+        + `<text x="0" y="${h + 11}" font-size="9" fill="#8b91a5">≤${lo}</text><text x="${w}" y="${h + 11}" font-size="9" fill="#8b91a5" text-anchor="end">${Y1}</text>`;
     });
   }
 
@@ -1418,12 +1423,12 @@
     const tipEl = $('#chord-tip');
     const totalOut = M.map(r => d3.sum(r)), totalIn = d3.range(n).map(j => d3.sum(M, r => r[j]));
     const setTip = html => { tipEl.innerHTML = html; };
-    const idle = () => setTip(`<b>${fmt(d3.sum(M.flat()))}</b><span>citations cross between groves. Hover a ribbon or a grove.</span>`);
+    const idle = () => setTip(`<b>${fmt(d3.sum(M.flat()))}</b><span>citations cross between districts. Hover a ribbon or a district.</span>`);
     idle();
 
     const rib = svg.append('g').selectAll('path').data(chords).join('path')
-      .attr('d', ribbon).attr('fill', d => G[d.source.index].color).attr('fill-opacity', 0.86)
-      .attr('stroke', '#13251b').attr('stroke-width', 1.2)
+      .attr('d', ribbon).attr('fill', d => G[d.source.index].color).attr('fill-opacity', 0.82)
+      .attr('stroke', '#ffffff').attr('stroke-width', 1.2)
       .style('transition', 'opacity .2s')
       .on('mouseenter', (e, d) => {
         rib.attr('opacity', x => x === d ? 1 : 0.07);
@@ -1436,7 +1441,7 @@
     grp.append('path').attr('d', arc).attr('fill', d => G[d.index].color).style('cursor', 'pointer')
       .on('mouseenter', (e, d) => {
         rib.attr('opacity', x => x.source.index === d.index || x.target.index === d.index ? 1 : 0.05);
-        setTip(`<i style="color:${G[d.index].color}">${esc(G[d.index].name)}</i><br><b>${totalOut[d.index]}</b><span>citations out to other groves, ${totalIn[d.index]} in. Click to fly there.</span>`);
+        setTip(`<i style="color:${G[d.index].color}">${esc(G[d.index].name)}</i><br><b>${totalOut[d.index]}</b><span>citations out to other districts, ${totalIn[d.index]} in. Click to fly there.</span>`);
       })
       .on('mouseleave', () => { rib.attr('opacity', 1); idle(); })
       .on('click', (e, d) => {
@@ -1494,7 +1499,7 @@
       const comp = d3.rollups(p.nb.slice(0, 12), v => v.length, ([j]) => P[j].g).sort((a, b) => b[1] - a[1]);
       return `<div class="bridge" data-open="${p.id}">
         <div class="bt">${esc(p.t)}</div>
-        <div class="bm">${esc(authorLine(p, 2))} · ${p.y || ''} · neighbours from ${comp.length} groves</div>
+        <div class="bm">${esc(authorLine(p, 2))} · ${p.y || ''} · neighbours from ${comp.length} districts</div>
         <div class="bbar">${comp.map(([g, c]) => `<i style="flex:${c};background:${G[g].color}" title="${esc(G[g].name)}"></i>`).join('')}</div>
       </div>`;
     }).join('');
@@ -1511,7 +1516,7 @@
     let shown = 12;
     const render = () => {
       host.innerHTML = list.slice(0, shown).map((e, i) => {
-        const col = e.g != null ? G[e.g].color : '#d4451b';
+        const col = e.g != null ? G[e.g].color : '#3b3ee0';
         const link = e.doi ? `https://doi.org/${e.doi}` : `https://openalex.org/${e.oa}`;
         return `<li class="ext">
           <div class="rk">${i + 1}</div>

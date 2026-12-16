@@ -29,7 +29,7 @@ CACHE = HERE / "cache"
 RAW = CACHE / "openalex"
 API = "https://api.openalex.org"
 SESSION = requests.Session()
-SESSION.headers["User-Agent"] = "ReadWoods/0.1 (static Zotero library map)"
+SESSION.headers["User-Agent"] = "ZoteRoute/0.1 (static Zotero library map)"
 
 WORK_FIELDS = (
     "id,doi,display_name,publication_year,cited_by_count,referenced_works,"
