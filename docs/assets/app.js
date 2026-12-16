@@ -42,7 +42,11 @@
 
   const stage = $('#stage');
   const canvas = $('#map-canvas');
-  const ctx = canvas.getContext('2d');
+  const mainCtx = canvas.getContext('2d');
+  let ctx = mainCtx;                       // swapped to the offscreen layers while they are redrawn
+  const layerUnder = document.createElement('canvas'), layerOver = document.createElement('canvas');
+  const underCtx = layerUnder.getContext('2d'), overCtx = layerOver.getContext('2d');
+  let dirty = true, lastDraw = 0, mapVisible = true;
   const tip = $('#tooltip');
   const panel = $('#panel');
   let W = 0, H = 0, SCALE = 1, CX = 0, CY = 0, EXT = null, T0 = 0;
@@ -98,6 +102,8 @@
     canvas.addEventListener('click', onClick);
     canvas.addEventListener('dblclick', onDblClick);
     window.addEventListener('keydown', onKey);
+    new IntersectionObserver(([e]) => { mapVisible = e.isIntersecting; if (mapVisible) kick(); }).observe(canvas);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) kick(); });
 
     intro();
     document.fonts?.ready.then(() => kick());   // redraw canvas labels once the web fonts arrive
@@ -182,12 +188,22 @@
 
   // ------------------------------------------------------------------ animation
   let raf = null;
-  function kick() { if (!raf) raf = requestAnimationFrame(frame); }
+  function kick() { dirty = true; if (!raf) raf = requestAnimationFrame(frame); }
   function frame(now) {
     raf = null;
     const busy = step(now);
-    draw(now);
+    const full = busy || dirty;
+    dirty = false;
+    const amb = ambientOn();
+    if (full) { draw(now, true); lastDraw = now; }
+    else if (amb && now - lastDraw > 33) { draw(now, false); lastDraw = now; }   // ~30 fps is plenty for the traffic
     if (busy) kick();
+    else if (amb) raf = requestAnimationFrame(frame);
+  }
+  // little cars running along every citation route while the map is idle
+  function ambientOn() {
+    return !REDUCE && mapVisible && !document.hidden && S.links === 'cite' && S.mode === 'map' && S.gt < 0.01
+      && !S.morph && !S.play && S.contourA >= 1;
   }
 
   function intro() {
@@ -321,11 +337,15 @@
     const k = 430, off = 1.2, size = Math.ceil(k * 2 * off);
     const pts = NODES.map(n => [(n.x + off) * k, (n.y + off) * k]);
     S.cgrid = { k, off };
-    S.contours = d3.contourDensity().x(d => d[0]).y(d => d[1]).size([size, size]).bandwidth(26).thresholds(13)(pts);
+    const geo = d3.geoPath();
+    const toPath = c => new Path2D(geo(c) || '');
+    S.contours = d3.contourDensity().x(d => d[0]).y(d => d[1]).size([size, size]).bandwidth(26).thresholds(13)(pts).map(toPath);
     S.territories = G.map(g => {
-      const gp = pts.filter((_, i) => P[i].g === g.id);
-      const cs = d3.contourDensity().x(d => d[0]).y(d => d[1]).size([size, size]).bandwidth(17).thresholds(6)(gp);
-      return cs[Math.min(1, cs.length - 1)];
+      const gpts = pts.filter((_, i) => P[i].g === g.id);
+      const cs = d3.contourDensity().x(d => d[0]).y(d => d[1]).size([size, size]).bandwidth(17).thresholds(8)(gpts);
+      if (!cs.length) return null;
+      // every density level becomes a faint wash; stacked, they shade like watercolour toward the district's core
+      return { wash: cs.map(toPath), edge: toPath(cs[Math.min(1, cs.length - 1)]) };
     });
     S.contourA = 0;
     S.centers = null;
@@ -347,51 +367,97 @@
   }
 
   // ------------------------------------------------------------------ drawing
-  function draw(now) {
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-
-    for (const n of NODES) {
-      const [wx, wy] = worldPos(n);
-      n.sx = toSX(wx); n.sy = toSY(wy);
+  // Two cached layers: everything under the traffic (terrain, routes) and everything over it (stops, labels).
+  // Idle frames only re-composite them around the moving cars, so the map can stay alive for almost nothing.
+  function draw(now, full) {
+    const cw = canvas.width, ch = canvas.height;
+    if (full) {
+      for (const n of NODES) {
+        const [wx, wy] = worldPos(n);
+        n.sx = toSX(wx); n.sy = toSY(wy);
+      }
+      for (const L of [layerUnder, layerOver]) if (L.width !== cw || L.height !== ch) { L.width = cw; L.height = ch; }
+      ctx = underCtx;
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
+      drawTerrain();
+      drawEdges(now);
+      ctx = overCtx;
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
+      drawNodes(now);
+      drawLabels();
+      if (S.ghost) drawGhost(now);
+      ctx = mainCtx;
     }
-    const kz = zt.k;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.drawImage(layerUnder, 0, 0);
+    if (ambientOn()) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); drawTraffic(now); ctx.setTransform(1, 0, 0, 1, 0, 0); }
+    ctx.drawImage(layerOver, 0, 0);
+  }
+
+  // topographic contours + watercolour district territories
+  function drawTerrain() {
     const mapA = 1 - S.gt;
+    if (!S.contours || S.contourA <= 0 || mapA <= 0.02) return;
+    const { k, off } = S.cgrid;
+    const a = zt.k * SCALE / k;
+    ctx.save();
+    ctx.setTransform(DPR * a, 0, 0, DPR * a, DPR * (zt.k * (CX - off * SCALE) + zt.x), DPR * (zt.k * (CY - off * SCALE) + zt.y));
+    ctx.globalCompositeOperation = 'multiply';
+    S.territories.forEach((t, g) => {
+      if (!t) return;
+      const on = (S.focus?.type === 'grove' && S.focus.id === g) || S.legendHover === g || (S.focus?.type === 'region' && G[g].region === S.focus.id);
+      const dim = (S.legendHover != null && !on) || (S.focus && !on);
+      ctx.fillStyle = hexA(G[g].color, (on ? 0.085 : dim ? 0.01 : 0.042) * S.contourA * mapA);
+      for (const w of t.wash) ctx.fill(w);
+      ctx.setLineDash([3 / a, 4 / a]);
+      ctx.strokeStyle = hexA(G[g].ink, (on ? 0.7 : dim ? 0.04 : 0.13) * S.contourA * mapA);
+      ctx.lineWidth = (on ? 1.4 : 1) / a;
+      ctx.stroke(t.edge);
+      ctx.setLineDash([]);
+    });
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.lineWidth = 1 / a;
+    S.contours.forEach((c, i) => {
+      ctx.strokeStyle = `rgba(52, 62, 96, ${(0.04 + i * 0.006) * S.contourA * mapA})`;
+      ctx.stroke(c);
+    });
+    ctx.restore();
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
 
-    // topographic contours + grove territories
-    if (S.contours && S.contourA > 0 && mapA > 0.02) {
-      const { k, off } = S.cgrid;
-      const a = zt.k * SCALE / k;
-      ctx.save();
-      ctx.setTransform(DPR * a, 0, 0, DPR * a, DPR * (zt.k * (CX - off * SCALE) + zt.x), DPR * (zt.k * (CY - off * SCALE) + zt.y));
-      const path = d3.geoPath(null, ctx);
-      ctx.lineWidth = 1 / a;
-      S.contours.forEach((c, i) => {
-        ctx.beginPath(); path(c);
-        ctx.strokeStyle = `rgba(52, 62, 96, ${(0.045 + i * 0.007) * S.contourA * mapA})`;
-        ctx.stroke();
-      });
-      S.territories.forEach((c, g) => {
-        if (!c) return;
-        const on = (S.focus?.type === 'grove' && S.focus.id === g) || S.legendHover === g || (S.focus?.type === 'region' && G[g].region === S.focus.id);
-        const dim = (S.legendHover != null && !on) || (S.focus && !on);
-        ctx.beginPath(); path(c);
-        ctx.fillStyle = hexA(G[g].color, (on ? 0.14 : dim ? 0.02 : 0.06) * S.contourA * mapA);
-        ctx.fill();
-        ctx.setLineDash([3 / a, 4 / a]);
-        ctx.strokeStyle = hexA(G[g].ink, (on ? 0.7 : dim ? 0.06 : 0.22) * S.contourA * mapA);
-        ctx.lineWidth = (on ? 1.4 : 1) / a;
-        ctx.stroke();
-        ctx.setLineDash([]);
-      });
-      ctx.restore();
-      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  function drawTraffic(now) {
+    const secs = now / 1000;
+    const dim = (S.hover ?? S.selected) != null || S.legendHover != null || S.focus ? 0.3 : 1;
+    const rad = 1.15 * Math.pow(zt.k, 0.3);
+    const byCol = new Map();
+    for (const n of NODES) {
+      if (n.a < 0.3) continue;
+      for (const j of n.p.cit) {
+        const m = NODES[j];
+        if (m.a < 0.3) continue;
+        if ((n.sx < 0 && m.sx < 0) || (n.sx > W && m.sx > W) || (n.sy < 0 && m.sy < 0) || (n.sy > H && m.sy > H)) continue;
+        const lw = Math.hypot(m.x - n.x, m.y - n.y) * SCALE;   // unzoomed length, so speed holds steady while zooming
+        if (lw < 14) continue;
+        const h = ((n.id * 92821 + j * 68917) % 1000) / 1000;
+        const t = (secs * (14 + 10 * h) / lw + h) % 1;
+        const [qx, qy] = curve(n.sx, n.sy, m.sx, m.sy);
+        const u = 1 - t;
+        const x = u * u * n.sx + 2 * u * t * qx + t * t * m.sx;
+        const y = u * u * n.sy + 2 * u * t * qy + t * t * m.sy;
+        const a = Math.min(n.a, m.a) * dim;
+        const key = a > 0.6 ? n.col : null;
+        if (!key) continue;
+        if (!byCol.has(key)) byCol.set(key, []);
+        byCol.get(key).push(x, y);
+      }
     }
-
-    drawEdges(now);
-    drawNodes(now);
-    drawLabels();
-    if (S.ghost) drawGhost(now);
+    byCol.forEach((xy, col) => {
+      ctx.beginPath();
+      for (let i = 0; i < xy.length; i += 2) { ctx.moveTo(xy[i] + rad, xy[i + 1]); ctx.arc(xy[i], xy[i + 1], rad, 0, Math.PI * 2); }
+      ctx.fillStyle = hexA(col, 0.72 * dim);
+      ctx.fill();
+    });
   }
 
   function hexA(hex, a) {
@@ -519,11 +585,11 @@
       const [qx, qy] = curve(a.sx, a.sy, b.sx, b.sy, 0.12);
       ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.quadraticCurveTo(qx, qy, b.sx, b.sy);
       ctx.setLineDash([2, 4]); ctx.lineWidth = mine ? 1.3 : 0.8;
-      ctx.strokeStyle = `rgba(59, 62, 224, ${(mine ? 0.8 : 0.16) * ga})`; ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = `rgba(21, 26, 45, ${(mine ? 0.72 : 0.14) * ga})`; ctx.stroke(); ctx.setLineDash([]);
       if (!REDUCE && mine) {
         const t = ((now / 1900) + (e.from * 0.173 % 1)) % 1, u = 1 - t;
         const x = u * u * a.sx + 2 * u * t * qx + t * t * b.sx, y = u * u * a.sy + 2 * u * t * qy + t * t * b.sy;
-        ctx.beginPath(); ctx.arc(x, y, 2, 0, Math.PI * 2); ctx.fillStyle = `rgba(59, 62, 224, ${ga})`; ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, 2, 0, Math.PI * 2); ctx.fillStyle = `rgba(21, 26, 45, ${ga})`; ctx.fill();
       }
     }
   }
@@ -543,6 +609,16 @@
       ctx.beginPath(); ctx.arc(n.sx, n.sy, r * 1.65, 0, Math.PI * 2);
       ctx.fillStyle = hexA(n.col, 0.13 * n.a); ctx.fill();
     }
+    // contact shadow under every visible stop
+    ctx.beginPath();
+    for (const n of NODES) {
+      if (n.a < 0.6 || n.rs < 0.3) continue;
+      if (n.sx < -20 || n.sy < -20 || n.sx > W + 20 || n.sy > H + 20) continue;
+      const r = radiusOf(n, kz);
+      ctx.moveTo(n.sx + r + 0.8, n.sy + r * 0.32 + 0.6);
+      ctx.arc(n.sx, n.sy + r * 0.32 + 0.6, r + 0.8, 0, Math.PI * 2);
+    }
+    ctx.fillStyle = 'rgba(21, 26, 45, 0.10)'; ctx.fill();
     ctx.globalCompositeOperation = 'source-over';
     // cores, smallest first so big papers sit on top
     const order = NODES.filter(n => n.a >= 0.02 && n.rs >= 0.02).sort((a, b) => a.a - b.a || a.r - b.r);
@@ -551,7 +627,13 @@
       if (n.sx < -20 || n.sy < -20 || n.sx > W + 20 || n.sy > H + 20) continue;
       ctx.beginPath(); ctx.arc(n.sx, n.sy, r, 0, Math.PI * 2);
       ctx.fillStyle = hexA(n.col, n.a); ctx.fill();
-      if (n.a > 0.5) { ctx.lineWidth = 1; ctx.strokeStyle = `rgba(255,255,255,${0.95 * n.a})`; ctx.stroke(); }
+      if (n.a > 0.5) {
+        ctx.lineWidth = 1; ctx.strokeStyle = `rgba(255,255,255,${0.95 * n.a})`; ctx.stroke();
+        if (r > 2.6) {   // a small glint, upper left
+          ctx.beginPath(); ctx.arc(n.sx - r * 0.3, n.sy - r * 0.34, r * 0.38, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255,255,255,${0.34 * n.a})`; ctx.fill();
+        }
+      }
     }
     // rings
     const ring = (id, col, w, pad) => {
@@ -559,9 +641,9 @@
       ctx.beginPath(); ctx.arc(n.sx, n.sy, radiusOf(n, kz) + pad, 0, Math.PI * 2);
       ctx.lineWidth = w; ctx.strokeStyle = col; ctx.stroke();
     };
-    if (S.selected != null) { ring(S.selected, '#151a2d', 2, 3.5); ring(S.selected, 'rgba(59,62,224,.85)', 1.5, 7); }
+    if (S.selected != null) { ring(S.selected, '#151a2d', 2, 3.5); ring(S.selected, hexA(NODES[S.selected].col, 0.9), 1.5, 7); }
     if (S.hover != null && S.hover !== S.selected) ring(S.hover, '#151a2d', 1.5, 3);
-    if (S.mode === 'graph' && S.graph) ring(S.graph.cid, 'rgba(59,62,224,.95)', 2.2, 9);
+    if (S.mode === 'graph' && S.graph) ring(S.graph.cid, hexA(NODES[S.graph.cid].col, 0.5), 2.2, 10.5);
     ctx.restore();
   }
 
@@ -588,11 +670,13 @@
     ctx.setLineDash([]);
     const pulse = (now % 1800) / 1800;
     ctx.beginPath(); ctx.arc(x, y, 8 + pulse * 26, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(59, 62, 224, ${0.7 * (1 - pulse)})`; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = `rgba(21, 26, 45, ${0.55 * (1 - pulse)})`; ctx.lineWidth = 2; ctx.stroke();
     ctx.globalCompositeOperation = 'source-over';
     star(x, y, 11, 5);
     ctx.lineWidth = 3; ctx.strokeStyle = '#ffffff'; ctx.stroke();
-    ctx.fillStyle = '#3b3ee0'; ctx.fill();
+    const sg = ctx.createLinearGradient(x - 11, y - 11, x + 11, y + 11);
+    sg.addColorStop(0, '#6d28c9'); sg.addColorStop(0.5, '#e5426f'); sg.addColorStop(1, '#f2892a');
+    ctx.fillStyle = sg; ctx.fill();
     ctx.font = '700 14px "Bricolage Grotesque", sans-serif';
     const label = trunc(gh.ext.t, 46);
     halo(label, x, y - 20, '#151a2d', 'center');
@@ -914,7 +998,11 @@
       .force('x', d3.forceX(0).strength(d => d.id === cid ? 0.6 : 0.03 / landscape))
       .force('y', d3.forceY(0).strength(d => d.id === cid ? 0.6 : 0.05 * landscape))
       .alpha(1).alphaDecay(REDUCE ? 0.2 : 0.026).velocityDecay(0.36)
-      .on('tick', () => { nodes.forEach(n => { NODES[n.id].gx = n.x / SCALE; NODES[n.id].gy = n.y / SCALE; }); kick(); })
+      .on('tick', () => {
+        nodes.forEach(n => { NODES[n.id].gx = n.x / SCALE; NODES[n.id].gy = n.y / SCALE; });
+        if (!g.fitted && S.sim.alpha() < 0.3) { g.fitted = true; fitGraph(); }   // frame it once it has mostly unfolded
+        kick();
+      })
       .on('end', () => fitGraph());
     S.graph = g;
     S.mode = 'graph'; S.gtTarget = 1;
@@ -936,7 +1024,7 @@
     if (S.mode !== 'graph' || !S.graph) return;
     const ns = S.graph.nodes;
     const x0 = d3.min(ns, n => n.x - n.r) - 50, x1 = d3.max(ns, n => n.x + n.r) + 50;
-    const y0 = d3.min(ns, n => n.y - n.r) - 30, y1 = d3.max(ns, n => n.y + n.r) + 40;
+    const y0 = d3.min(ns, n => n.y - n.r) - 30, y1 = d3.max(ns, n => n.y + n.r) + 56;
     const top = 100;
     const k = clamp(Math.min(W / (x1 - x0), (H - top) / (y1 - y0)), 0.5, 1.6);
     const cx = CX + (x0 + x1) / 2, cy = CY + (y0 + y1) / 2;
@@ -1087,7 +1175,7 @@
       svg.append('g').attr('class', 'axis').attr('transform', `translate(0,${h - m.b})`)
         .call(d3.axisBottom(x).tickValues(ticks).tickSize(3).tickPadding(4).tickFormat(yy => yy === T0 && T0 > Y0 ? `≤${T0}` : yy))
         .call(g => g.select('.domain').remove());
-      tl.cursor = svg.append('line').attr('y1', m.t - 6).attr('y2', h - m.b).attr('stroke', '#3b3ee0').attr('stroke-width', 2).attr('opacity', 0);
+      tl.cursor = svg.append('line').attr('y1', m.t - 6).attr('y2', h - m.b).attr('stroke', '#151a2d').attr('stroke-width', 2).attr('opacity', 0);
       const brush = d3.brushX().extent([[m.l, m.t - 6], [w - m.r, h - m.b]])
         .on('brush end', ({ selection, sourceEvent }) => {
           if (!sourceEvent) return;
@@ -1516,7 +1604,7 @@
     let shown = 12;
     const render = () => {
       host.innerHTML = list.slice(0, shown).map((e, i) => {
-        const col = e.g != null ? G[e.g].color : '#3b3ee0';
+        const col = e.g != null ? G[e.g].color : '#8b91a5';
         const link = e.doi ? `https://doi.org/${e.doi}` : `https://openalex.org/${e.oa}`;
         return `<li class="ext">
           <div class="rk">${i + 1}</div>
