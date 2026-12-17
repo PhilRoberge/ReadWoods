@@ -47,6 +47,11 @@
   const layerUnder = document.createElement('canvas'), layerOver = document.createElement('canvas');
   const underCtx = layerUnder.getContext('2d'), overCtx = layerOver.getContext('2d');
   let dirty = true, lastDraw = 0, mapVisible = true;
+  // cursor lens, district glow and short-lived effects
+  const M = { x: -1e4, y: -1e4, cx: -1e4, cy: -1e4, over: false, mouse: true, drag: false, L: 0 };
+  const FX = [];          // {kind: 'ripple' | 'burst' | 'shock', id, t0, dur}
+  let gGlow = [];         // per district, 0..1, while the cursor passes over it
+  const WAVE = 0.8;       // px per ms: how fast a hover wave runs out along the citation threads
   const tip = $('#tooltip');
   const panel = $('#panel');
   let W = 0, H = 0, SCALE = 1, CX = 0, CY = 0, T0 = 0;
@@ -57,7 +62,8 @@
   const zoom = d3.zoom()
     .scaleExtent([0.5, 18])
     .clickDistance(5)
-    .on('zoom', e => { zt = e.transform; hideTip(); kick(); });
+    .on('zoom', e => { zt = e.transform; if (/move/.test(e.sourceEvent?.type || '')) M.drag = true; hideTip(); kick(); })
+    .on('end', () => { M.drag = false; kick(); });
 
   // A plain scroll over the map scrolls the page (the map is nearly a screen tall, so it would
   // otherwise swallow the page). Pinch, Cmd/Ctrl + scroll, or scrolling after clicking into the map zooms.
@@ -119,8 +125,10 @@
       gr: 6 + 2.6 * Math.sqrt(Math.log1p(p.c)),
       col: G[p.g].color, colFrom: G[p.g].color, colTo: G[p.g].color,
       gx: 0, gy: 0, inGraph: false, sx: 0, sy: 0, born: 0,
+      bx: 0, by: 0, ox: 0, oy: 0, vx: 0, vy: 0, ls: 1, vs: 0, lit: -1,
     }));
 
+    gGlow = G.map(() => 0);
     renderStats();
     buildToolbar();
     buildTimeline();
@@ -131,13 +139,14 @@
     buildExternal('#frontier-list', D.frontier, 'cites', 'of your papers');
     buildBridges();
     wireNav();
+    wireReveal();
 
     resize();
     new ResizeObserver(() => { resize(); kick(); }).observe(stage);
     d3.select(canvas).call(zoom).on('dblclick.zoom', null);
     wireWheel();
     canvas.addEventListener('pointermove', onMove);
-    canvas.addEventListener('pointerleave', () => { setHover(null); });
+    canvas.addEventListener('pointerleave', () => { M.over = false; S.areaGrove = null; setHover(null); kick(); });
     canvas.addEventListener('click', onClick);
     canvas.addEventListener('dblclick', onDblClick);
     window.addEventListener('keydown', onKey);
@@ -327,18 +336,86 @@
     const la = now - S.introAt > 1300 ? 1 : 0;
     if (Math.abs(S.labelsA - la) > 0.01) { S.labelsA += (la - S.labelsA) * 0.08; busy = true; }
 
+    // a new paper in focus sends a wave out along its citation threads
+    const fid = S.mode === 'map' ? (S.hover ?? S.selected) : null;
+    if (fid !== S.waveId) {
+      const back = fid != null && fid === S.selected && S.hover == null;   // returning to the selected paper: no new wave
+      S.waveId = fid; S.waveAt = back || REDUCE ? now - 1e4 : now;
+      if (fid != null && !back && !REDUCE) FX.push({ kind: 'ripple', id: fid, t0: now, dur: 700 });
+    }
+    if (S.waveId != null && now - S.waveAt < 1800) busy = true;
+
     computeTargets(now);
     for (const n of NODES) {
       const da = n.ta - n.a, dr = n.trs - n.rs;
       if (Math.abs(da) > 0.004 || Math.abs(dr) > 0.004) busy = true;
       n.a += da * 0.16; n.rs += dr * 0.18;
     }
+    if (updateLens()) busy = true;
+    if (updateGlow()) busy = true;
+    if (FX.length) { for (let i = FX.length - 1; i >= 0; i--) if (now - FX[i].t0 > FX[i].dur) FX.splice(i, 1); busy = true; }
+    if (now - S.introAt < 4200) busy = true;   // routes are still drawing themselves in
 
     if (S.sim && S.sim.alpha() > S.sim.alphaMin()) busy = true;
     if (S.ghost) busy = true;
     if ((S.hover != null || S.selected != null) && S.links === 'cite') busy = true;
     if (S.mode === 'graph') busy = true;
     return busy;
+  }
+
+  // Fisheye lens that follows the cursor: papers part around it and swell, on springs so they wobble
+  // into place. It locks onto the hovered paper so that paper stays put under the pointer.
+  function updateLens() {
+    const want = !REDUCE && M.over && M.mouse && !M.drag && S.mode === 'map' && S.gt < 0.01 && mapVisible ? 1 : 0;
+    M.L += (want - M.L) * 0.12;
+    if (Math.abs(want - M.L) < 0.003) M.L = want;
+    let tx = M.x, ty = M.y;
+    if (S.hover != null && S.mode === 'map') { const h = NODES[S.hover]; tx = h.bx; ty = h.by; }
+    if (M.cx < -1e3) { M.cx = tx; M.cy = ty; }
+    M.cx += (tx - M.cx) * 0.35; M.cy += (ty - M.cy) * 0.35;
+    const L = M.L, RL = 125 * SZ, K = 1.7;
+    let moving = L !== want;
+    for (const n of NODES) {
+      const [wx, wy] = worldPos(n);
+      n.bx = toSX(wx); n.by = toSY(wy);
+      let gx = 0, gy = 0, gs = 1;
+      if (L > 0.003 && n.a > 0.02) {
+        const dx = n.bx - M.cx, dy = n.by - M.cy;
+        if (dx < RL && dx > -RL && dy < RL && dy > -RL) {
+          const d = Math.hypot(dx, dy);
+          if (d < RL) {
+            const u = d / RL;
+            const push = ((K + 1) * u / (K * u + 1) - u) * RL * L;
+            if (d > 0.01) { gx = dx / d * push; gy = dy / d * push; }
+            gs = 1 + 0.55 * L * (1 - u) * (1 - u);
+          }
+        }
+      }
+      n.vx = (n.vx + (gx - n.ox) * 0.14) * 0.74; n.ox += n.vx;
+      n.vy = (n.vy + (gy - n.oy) * 0.14) * 0.74; n.oy += n.vy;
+      n.vs = (n.vs + (gs - n.ls) * 0.16) * 0.72; n.ls += n.vs;
+      if (!moving && (Math.abs(n.vx) + Math.abs(n.vy) > 0.03 || Math.abs(gx - n.ox) + Math.abs(gy - n.oy) > 0.1 || Math.abs(gs - n.ls) > 0.004)) moving = true;
+      n.sx = n.bx + n.ox; n.sy = n.by + n.oy;
+    }
+    return moving;
+  }
+
+  // the district under the cursor brightens; it fades back once the cursor moves on
+  function updateGlow() {
+    let moving = false;
+    const target = S.mode === 'map' && S.gt < 0.01 ? S.areaGrove : null;
+    for (let g = 0; g < gGlow.length; g++) {
+      const t = g === target ? 1 : 0;
+      const d = t - gGlow[g];
+      if (Math.abs(d) > 0.004) { gGlow[g] += d * (t ? 0.14 : 0.07); moving = true; } else gGlow[g] = t;
+    }
+    return moving;
+  }
+
+  // has the focus wave reached this paper yet?
+  function waveDelay(n) {
+    const F = NODES[S.waveId];
+    return F ? Math.hypot(n.bx - F.bx, n.by - F.by) / WAVE : 0;
   }
 
   // what each node should look like right now
@@ -377,7 +454,14 @@
         if (act && !act(p)) { a = 0.1; rs = 0.7; }
         if (lg != null && p.g !== lg) { a = Math.min(a, 0.16); }
         if (emph) {
-          if (emph.has(p.id)) { a = Math.max(a, 1); rs = p.id === (S.hover ?? S.selected) ? 1.7 : 1.25; }
+          const isF = p.id === (S.hover ?? S.selected);
+          if (emph.has(p.id) && (isF || now - S.waveAt >= waveDelay(n))) {
+            a = Math.max(a, 1); rs = isF ? (M.L > 0.5 ? 1.3 : 1.7) : 1.3;
+            if (!isF && n.lit !== S.waveAt) {
+              n.lit = S.waveAt;
+              if (now - S.waveAt < 1800 && !REDUCE) FX.push({ kind: 'burst', id: p.id, t0: now, dur: 520 });
+            }
+          }
           else a *= 0.3;
         }
       }
@@ -430,10 +514,6 @@
   function draw(now, full) {
     const cw = canvas.width, ch = canvas.height;
     if (full) {
-      for (const n of NODES) {
-        const [wx, wy] = worldPos(n);
-        n.sx = toSX(wx); n.sy = toSY(wy);
-      }
       for (const L of [layerUnder, layerOver]) if (L.width !== cw || L.height !== ch) { L.width = cw; L.height = ch; }
       ctx = underCtx;
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
@@ -442,7 +522,9 @@
       ctx = overCtx;
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
       drawNodes(now);
-      drawLabels();
+      drawFX(now);
+      drawLens();
+      drawLabels(now);
       if (S.ghost) drawGhost(now);
       ctx = mainCtx;
     }
@@ -466,10 +548,11 @@
       if (!t) return;
       const on = (S.focus?.type === 'grove' && S.focus.id === g) || S.legendHover === g || (S.focus?.type === 'region' && G[g].region === S.focus.id);
       const dim = (S.legendHover != null && !on) || (S.focus && !on);
-      ctx.fillStyle = hexA(G[g].color, (on ? 0.085 : dim ? 0.01 : 0.042) * S.contourA * mapA);
+      const gl = gGlow[g] || 0;
+      ctx.fillStyle = hexA(G[g].color, ((on ? 0.085 : dim ? 0.01 : 0.042) + 0.05 * gl) * S.contourA * mapA);
       for (const w of t.wash) ctx.fill(w);
       ctx.setLineDash([3 / a, 4 / a]);
-      ctx.strokeStyle = hexA(G[g].ink, (on ? 0.7 : dim ? 0.04 : 0.13) * S.contourA * mapA);
+      ctx.strokeStyle = hexA(G[g].ink, ((on ? 0.7 : dim ? 0.04 : 0.13) + 0.4 * gl) * S.contourA * mapA);
       ctx.lineWidth = (on ? 1.4 : 1) / a;
       ctx.stroke(t.edge);
       ctx.setLineDash([]);
@@ -553,12 +636,24 @@
         }
       }
       const base = focusId != null ? 0.035 : 0.11;
+      const since = now - S.introAt, growing = since < 4200 && !REDUCE;
       ctx.lineWidth = 0.7;
       byCol.forEach((arr, col) => {
         ctx.beginPath();
         for (let i = 0; i < arr.length; i += 2) {
           const n = arr[i], m = arr[i + 1];
           const [qx, qy] = curve(n.sx, n.sy, m.sx, m.sy);
+          if (growing) {
+            const h = ((n.id * 92821 + m.id * 68917) % 1000) / 1000;
+            const r = clamp((since - n.delay - 1350 - h * 450) / 750, 0, 1);
+            if (r <= 0) continue;
+            if (r < 1) {
+              const u = 1 - r;
+              ctx.moveTo(n.sx, n.sy);
+              ctx.quadraticCurveTo(lerp(n.sx, qx, r), lerp(n.sy, qy, r), u * u * n.sx + 2 * u * r * qx + r * r * m.sx, u * u * n.sy + 2 * u * r * qy + r * r * m.sy);
+              continue;
+            }
+          }
           ctx.moveTo(n.sx, n.sy); ctx.quadraticCurveTo(qx, qy, m.sx, m.sy);
         }
         ctx.strokeStyle = hexA(col, base * Math.min(1, arr.reduce((s, n) => s + n.a, 0) / arr.length));
@@ -597,13 +692,32 @@
 
   function drawFocusThreads(id, now) {
     const n = NODES[id];
+    const all = [];
+    n.p.cit.forEach(j => all.push([n, NODES[j], n.col]));          // it cites
+    citedBy[id].forEach(j => all.push([NODES[j], n, NODES[j].col])); // cited by
+    const since = id === S.waveId ? now - S.waveAt : 1e9;
     const draws = [];
-    n.p.cit.forEach(j => draws.push([n, NODES[j], n.col]));          // it cites
-    citedBy[id].forEach(j => draws.push([NODES[j], n, NODES[j].col])); // cited by
-    ctx.lineWidth = 1.4;
-    for (const [a, b, col] of draws) {
+    ctx.lineWidth = 1.4 * Math.sqrt(SZ);
+    for (const [a, b, col] of all) {
       const [qx, qy] = curve(a.sx, a.sy, b.sx, b.sy);
-      ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.quadraticCurveTo(qx, qy, b.sx, b.sy);
+      const o = a === n ? b : a;
+      const r = clamp(since * WAVE / Math.max(1, Math.hypot(o.bx - n.bx, o.by - n.by)), 0, 1);
+      if (r <= 0) continue;
+      ctx.beginPath();
+      if (r >= 1) {
+        ctx.moveTo(a.sx, a.sy); ctx.quadraticCurveTo(qx, qy, b.sx, b.sy);
+        draws.push([a, b, col]);
+      } else {
+        // the same curve, traced from the focused paper outward and cut at r
+        const [x0, y0, x2, y2] = a === n ? [a.sx, a.sy, b.sx, b.sy] : [b.sx, b.sy, a.sx, a.sy];
+        const u = 1 - r;
+        const ex = u * u * x0 + 2 * u * r * qx + r * r * x2, ey = u * u * y0 + 2 * u * r * qy + r * r * y2;
+        ctx.moveTo(x0, y0); ctx.quadraticCurveTo(lerp(x0, qx, r), lerp(y0, qy, r), ex, ey);
+        ctx.strokeStyle = hexA(col, 0.75); ctx.stroke();
+        ctx.beginPath(); ctx.arc(ex, ey, 2.6 * Math.sqrt(SZ), 0, Math.PI * 2);
+        ctx.fillStyle = hexA(col, 0.95); ctx.fill();
+        continue;
+      }
       ctx.strokeStyle = hexA(col, 0.7); ctx.stroke();
     }
     // dots flowing from citing paper to cited paper
@@ -705,9 +819,45 @@
     ctx.restore();
   }
 
+  // expanding rings: a ripple from the hovered paper, a small burst on each paper the wave reaches,
+  // a double shock ring on click, and pops as papers appear during timeline play
+  function drawFX(now) {
+    if (!FX.length) return;
+    const kz = Math.pow(zt.k, 0.45);
+    ctx.save();
+    for (const f of FX) {
+      const n = NODES[f.id];
+      const t = (now - f.t0) / f.dur;
+      if (!n || t < 0 || t > 1 || n.a < 0.05) continue;
+      const e = 1 - Math.pow(1 - t, 3);
+      const spread = (f.kind === 'shock' ? 130 : f.kind === 'ripple' ? 52 : 18) * SZ;
+      ctx.beginPath(); ctx.arc(n.sx, n.sy, radiusOf(n, kz) + 2 + spread * e, 0, Math.PI * 2);
+      ctx.strokeStyle = hexA(n.col, (f.kind === 'burst' ? 0.8 : 0.6) * (1 - t) * Math.min(1, n.a));
+      ctx.lineWidth = (f.kind === 'shock' ? 2.6 : f.kind === 'ripple' ? 2 : 1.5) * (1 - 0.6 * t);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // a faint glass rim so the lens reads as a lens
+  function drawLens() {
+    if (M.L < 0.01) return;
+    const RL = 125 * SZ;
+    ctx.save();
+    const g = ctx.createRadialGradient(M.cx, M.cy, RL * 0.55, M.cx, M.cy, RL);
+    g.addColorStop(0, 'rgba(21, 26, 45, 0)');
+    g.addColorStop(0.85, `rgba(21, 26, 45, ${0.03 * M.L})`);
+    g.addColorStop(1, 'rgba(21, 26, 45, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(M.cx, M.cy, RL, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(M.cx, M.cy, RL * 0.985, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(255, 255, 255, ${0.9 * M.L})`; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.restore();
+  }
+
   function radiusOf(n, kz) {
     const base = lerp(n.r * kz * SZ, n.gr, n.inGraph ? S.gt : 0);
-    return Math.max(0.5, base * n.rs);
+    return Math.max(0.5, base * n.rs * n.ls);
   }
 
   function drawGhost(now) {
@@ -767,7 +917,7 @@
     return best < 0 ? [s] : [s.slice(0, best), s.slice(best + 1)];
   }
 
-  function drawLabels() {
+  function drawLabels(now) {
     const placed = [];
     const hits = (b) => placed.some(o => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
     ctx.save();
@@ -833,11 +983,13 @@
         return fb - fa || G[b].n - G[a].n;
       });
       const size = clamp((12.5 + (k - 1) * 1.6) * SZ, 12.5, 20);
+      const fdim = S.waveId != null && S.mode === 'map' ? 0.4 : 1;   // step back while a paper's neighbourhood is showing
       for (const g of order) {
         const on = S.legendHover === g || (S.focus?.type === 'grove' && S.focus.id === g);
         const dim = (S.legendHover != null || S.focus) && !on && !(S.focus?.type === 'region' && G[g].region === S.focus.id);
         const lines = wrap2(G[g].name, 22);
-        ctx.font = `${on ? 800 : 700} ${on ? size + 2 : size}px "Bricolage Grotesque", sans-serif`;
+        const gl = gGlow[g] || 0;
+        ctx.font = `${on || gl > 0.5 ? 800 : 700} ${on ? size + 2 : size + 2.5 * gl}px "Bricolage Grotesque", sans-serif`;
         const w = Math.max(...lines.map(l => ctx.measureText(l).width));
         const lh = size * 1.12;
         let x = toSX(gc[g][0]), y = toSY(gc[g][1]);
@@ -853,8 +1005,34 @@
           if (!ok) continue;
         }
         placed.push(b);
-        ctx.globalAlpha = groveA * (dim ? 0.25 : 1);
+        ctx.globalAlpha = groveA * (dim ? 0.25 : 1) * Math.max(fdim, gl);
         lines.forEach((l, i) => halo(l, x, y - hgt / 2 + lh * (i + 0.5), on ? '#151a2d' : G[g].label, 'center', 5));
+      }
+    }
+
+    // names of the papers the focus wave has reached
+    if (S.waveId != null && S.mode === 'map' && k < 2.6) {
+      const fid = S.waveId, since = now - S.waveAt;
+      const ids = [...new Set([...P[fid].cit, ...citedBy[fid]])].sort((a, b) => P[b].c - P[a].c).slice(0, 12);
+      const kz = Math.pow(k, 0.45);
+      const fs = 11.5 * Math.sqrt(SZ);
+      const mine = [];
+      const clash = b => mine.some(o => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
+      const F = NODES[fid];
+      mine.push({ x: F.sx - 12, y: F.sy - 12, w: 24, h: 24 });
+      for (const id of ids) {
+        const n = NODES[id], p = n.p;
+        const al = clamp((since - waveDelay(n)) / 260, 0, 1);
+        if (al <= 0 || n.a < 0.3) continue;
+        ctx.font = `500 ${fs}px "IBM Plex Sans", sans-serif`;
+        const txt = `${p.a[0] || 'Anon.'}${p.y ? ' ' + p.y : ''}`;
+        const w = ctx.measureText(txt).width, r = radiusOf(n, kz);
+        const left = n.sx > F.sx;   // write away from the focused paper
+        const b = { x: left ? n.sx + r + 4 : n.sx - r - 6 - w, y: n.sy - fs * 0.7, w: w + 2, h: fs * 1.4 };
+        if (clash(b)) continue;
+        mine.push(b);
+        ctx.globalAlpha = al;
+        halo(txt, left ? n.sx + r + 5 : n.sx - r - 5, n.sy, 'rgba(21,26,45,.82)', left ? 'left' : 'right', 3.5);
       }
     }
 
@@ -886,7 +1064,8 @@
       if (n.a < 0.2 || n.rs < 0.2) continue;
       if (S.mode === 'graph' && !n.inGraph) continue;
       const r = radiusOf(n, kz) + 5;
-      const d = (n.sx - mx) ** 2 + (n.sy - my) ** 2;
+      // where it is drawn, or where it really sits (the lens pushes papers aside, then snaps the hovered one back)
+      const d = Math.min((n.sx - mx) ** 2 + (n.sy - my) ** 2, (n.bx - mx) ** 2 + (n.by - my) ** 2);
       if (d < r * r && d < bd) { bd = d; best = n.id; }
     }
     return best;
@@ -895,9 +1074,22 @@
   function onMove(e) {
     const rect = canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    M.x = mx; M.y = my; M.over = true; M.mouse = e.pointerType !== 'touch';
     const id = pick(mx, my);
     setHover(id);
     if (id != null) showTip(id, mx, my);
+    // which district is the cursor over? the nearest paper within reach decides
+    let g = id != null ? P[id].g : null;
+    if (g == null && S.mode === 'map') {
+      let bd = (60 * SZ) ** 2;
+      for (const n of NODES) {
+        if (n.a < 0.3) continue;
+        const d = (n.bx - mx) ** 2 + (n.by - my) ** 2;
+        if (d < bd) { bd = d; g = n.p.g; }
+      }
+    }
+    S.areaGrove = g;
+    kick();
   }
 
   function setHover(id) {
@@ -961,6 +1153,10 @@
   }
 
   function select(id, opts = {}) {
+    if (id != null && id !== S.selected && !REDUCE) {
+      const t = performance.now();
+      FX.push({ kind: 'shock', id, t0: t, dur: 1000 }, { kind: 'shock', id, t0: t + 160, dur: 1000 });
+    }
     S.selected = id;
     if (id == null) renderOverview(); else renderPaper(id);
     if (id != null && opts.fly) flyTo(id);
@@ -1308,6 +1504,7 @@
     const shown = Math.floor(yr);
     if (shown !== S.play.year) {
       S.play.year = shown;
+      if (!REDUCE) for (const n of NODES) if (n.p.y && Math.max(n.p.y, T0) === shown) FX.push({ kind: 'burst', id: n.id, t0: now + Math.random() * 200, dur: 650 });
       $('#big-year').textContent = Math.min(shown, Y1);
       updateTimelineColors();
     }
@@ -1337,6 +1534,7 @@
       [`${D.foundations.length}`, 'papers your library keeps citing that you haven’t saved', true],
     ];
     $('#stats').innerHTML = stats.map(([n, l, acc]) => `<div class="stat"><div class="num${acc ? ' accent' : ''}">${n}</div><div class="lbl">${l}</div></div>`).join('');
+    countUp($$('#stats .num'));
   }
 
   function renderOverview() {
@@ -1703,4 +1901,47 @@
     }, { rootMargin: '-45% 0px -50% 0px' });
     secs.forEach(s => s && io.observe(s));
   }
+  // ------------------------------------------------------------------ page motion
+  function countUp(els) {
+    if (REDUCE) return;
+    els.forEach((el, i) => {
+      const txt = el.textContent.trim();
+      if (!/^[\d,]+$/.test(txt)) return;
+      const target = +txt.replace(/,/g, '');
+      const t0 = performance.now() + i * 90, dur = 1500;
+      el.textContent = '0';
+      const tick = now => {
+        const t = clamp((now - t0) / dur, 0, 1);
+        el.textContent = fmt(Math.round(target * (1 - Math.pow(1 - t, 4))));
+        if (t < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+
+  // sections ease up into place the first time they scroll into view
+  function wireReveal() {
+    if (REDUCE || !('IntersectionObserver' in window)) return;
+    const groups = [
+      'section.block .kicker', 'section.block h2.sec', 'section.block .sec-lede',
+      '.region-head', '.grove-card', '.chord-wrap', '.flow-list li', '.bridge', '.ext', '.how-step', 'pre.code',
+    ];
+    const els = $$(groups.join(','));
+    const io = new IntersectionObserver(entries => {
+      entries.forEach(en => {
+        if (!en.isIntersecting) return;
+        const el = en.target;
+        io.unobserve(el);
+        el.classList.add('in');
+        setTimeout(() => { el.classList.remove('reveal', 'in'); el.style.removeProperty('--ri'); }, 1700);
+      });
+    }, { rootMargin: '0px 0px -8% 0px' });
+    els.forEach(el => {
+      const sib = el.parentElement ? [...el.parentElement.children].indexOf(el) : 0;
+      el.style.setProperty('--ri', Math.min(sib, 8));
+      el.classList.add('reveal');
+      io.observe(el);
+    });
+  }
+
 })();
