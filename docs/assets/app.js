@@ -988,7 +988,7 @@
         const on = S.legendHover === g || (S.focus?.type === 'grove' && S.focus.id === g);
         const dim = (S.legendHover != null || S.focus) && !on && !(S.focus?.type === 'region' && G[g].region === S.focus.id);
         const lines = wrap2(G[g].name, 22);
-        const gl = gGlow[g] || 0;
+        const gl = fdim < 1 ? 0 : (gGlow[g] || 0);   // paper names win over the district swell
         ctx.font = `${on || gl > 0.5 ? 800 : 700} ${on ? size + 2 : size + 2.5 * gl}px "Bricolage Grotesque", sans-serif`;
         const w = Math.max(...lines.map(l => ctx.measureText(l).width));
         const lh = size * 1.12;
